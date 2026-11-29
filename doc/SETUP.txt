@@ -389,13 +389,14 @@ The keys, the top ones named A, B, C from the left:
                       mode the axis moves while the key is held.
                       A key against the current motion of its axis (left
                       while X moves right, down while Y moves up...) stops
-                      everything at once; that press starts nothing, nor
+                      everything dead, without deceleration (an emergency
+                      stop that keeps the position, as long as the motors
+                      did not skip); that press starts nothing, nor
                       does another opposite one within 0.3 s (rocking the
                       5-way across). Moves ending by themselves do not
                       delay anything: taps can follow each other freely.
-                      "At once" means with the deceleration of $120/$121:
-                      only a reset (ctrl-X) stops dead, and loses the
-                      position.
+                      Releasing a held key stops with the deceleration of
+                      $120/$121.
     5-way press       Idle: next jog step (0.01, 0.1, 1, 10 mm, cont)
                       Run: feed hold          Hold: resume
                       Alarm: hold it 1 s to unlock ($X)

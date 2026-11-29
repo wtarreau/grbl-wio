@@ -12,7 +12,7 @@
  *                               and the release of a held key stops at once
  *                             - "cont": moves while held, stops on release
  *                             - a key against the current motion of its
- *                               axis stops everything
+ *                               axis stops everything dead (no deceleration)
  *   5-way press               Idle: next jog step size
  *                             Run: feed hold, Hold: resume
  *                             Alarm: held 1 s, unlock ($X)
@@ -39,6 +39,7 @@
 #include "grbl/stepper.h"
 #include "grbl/spindle_control.h"
 #include "grbl/planner.h"
+#include "grbl/protocol.h"
 
 #define KEY_SCAN_MS	5
 #define KEY_STABLE	3		/* samples: 15 ms debounce */
@@ -144,10 +145,26 @@ static bool jog_send(uint32_t k)
 	return true;
 }
 
-/* stops the jog at once (with the deceleration), dropping what is queued */
-static void jog_stop(void)
+/* Stops the jog, dropping what is queued: with the deceleration, or dead
+ * (<hard>) without it. The hard stop does what the core does at the end of
+ * a jog cancel's deceleration, at once: the stepper stops between two
+ * steps, the planner and the stepper's buffers are emptied and the
+ * positions are taken from the steps actually output, so they stay right
+ * unless the motors skip from the abrupt stop. Called from the realtime
+ * hook: a jog being planned there is dropped by the jog cancel.
+ */
+static void jog_stop(bool hard)
 {
 	grbl.enqueue_realtime_command(CMD_JOG_CANCEL);
+	if (hard && state_get() == STATE_JOG) {
+		hal.irq_disable();
+		st_reset();		/* stops the step timer first */
+		hal.irq_enable();
+		plan_reset();
+		sync_position();
+		sys.step_control.flags = 0;
+		state_set(STATE_IDLE);
+	}
 	stop_dx = jog_dx, stop_dy = jog_dy;
 	jog_dx = jog_dy = 0;
 	kb.cont_jog = kb.repeating = false;
@@ -178,7 +195,7 @@ static void jog_key_pressed(uint32_t k)
 
 	if (((k & KEY_LEFT) && jog_dx > 0) || ((k & KEY_RIGHT) && jog_dx < 0) ||
 	    ((k & KEY_DOWN) && jog_dy > 0) || ((k & KEY_UP) && jog_dy < 0)) {
-		jog_stop();
+		jog_stop(true);		/* emergency: no deceleration */
 		kb.stopped = true;
 		return;
 	}
@@ -262,7 +279,7 @@ static void key_pressed(uint32_t k)
 static void key_released(uint32_t k)
 {
 	if ((k & KEYS_JOG) && (kb.cont_jog || kb.repeating))
-		jog_stop();
+		jog_stop(false);
 }
 
 static void key_held(uint32_t k, uint32_t held_ms)
