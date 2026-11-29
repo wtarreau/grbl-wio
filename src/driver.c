@@ -504,6 +504,8 @@ static void pwm_init(void)
 		;
 	pin_output(LASER_PWM_PIN, 0);
 	pin_func(LASER_PWM_PIN, LASER_PWM_FUNC);
+	/* the laser's cable can be ~1 m and its input an optocoupler's LED */
+	pin_strong(LASER_PWM_PIN);
 }
 
 /* ----- air assist ----- */
