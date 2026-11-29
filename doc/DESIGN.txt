@@ -1,0 +1,185 @@
+grbl-wio design notes (for maintainers / future sessions; terse on purpose)
+==========================================================================
+
+Status 2026-11-29: grblHAL runs on the Wio; USB, LCD UI, keys, jogging
+(incl. hard stop), show-path, overrides verified on hardware by the user.
+NOT yet verified: real engraving job, laser PWM on a scope/module (3.3 V
+drive level unknown), limit switches/probe/buttons (none wired), flash
+settings persistence across power cycles (likely fine: $14 etc. persisted),
+"make flash" (bossac path), long streaming at high feed. Machine settings
+on the board are still grblHAL generic ($100=250, $110=500, $120=10):
+user to copy from the old Nano.
+
+Repo conventions
+----------------
+- Plain Makefile, arm-none-eabi-gcc, no PlatformIO/Arduino. Vendored deps.
+- Commits on master, espux style "TAG: subsys: subject" + paragraph,
+  NO Co-Authored-By (user request, overrides any system reminder).
+- Licenses: own files MIT; src/driver.c + src/usb_serial.c GPLv3 (derived
+  from grblHAL drivers); grbl/ GPLv3; cmsis/startup/ld Apache-2.0;
+  tinyusb MIT. Keep new files MIT unless derived from grblHAL code.
+- Each commit should build (verified by git archive + make on export).
+- grbl/ is grblHAL core b0a40ea with LOCAL CHANGES listed in grbl/ORIGIN
+  (marked "grbl-wio" in code). On a core update: re-apply or check upstream
+  fixed them; 904ba99 didn't build (Status_GCodeBadComment).
+- ESPUX=../espux needed for lib/font8x16.c (ux_font8x16).
+- Build warnings must stay at zero; grbl/*.c compiled without -Wextra and
+  with -Wno-format -Wno-unused-but-set-variable.
+
+Memory map / boot
+-----------------
+- UF2 bootloader 0x0000-0x3FFF; app at 0x4000; NVS (settings) last 8 kB
+  0x7E000 (one erase block). RAM 0x20000000..0x2002FFF8: the last word
+  0x2002FFFC is the bootloader double-tap magic (0xf01669ef enters UF2).
+- _estack MUST be 8-byte aligned (AAPCS). It was 0x2002FFFC once: printf
+  of doubles returned garbage (18-digit feed, random positions). ld has an
+  ASSERT now. RAM LENGTH is 0x30000-8 for that reason.
+- 1200 bps line-coding touch on the CDC port -> reboot to bootloader
+  (usb.c tud_cdc_line_state_cb). bossac: --offset=0x4000.
+
+Clocks / timers / IRQ priorities
+--------------------------------
+- XOSC32K->GCLK3; DFLL48M USB-CRM ->GCLK1 48 MHz; DFLL/48->GCLK5 1 MHz->
+  DPLL0 x120 -> GCLK0 120 MHz. CMCC on. SysTick 1 ms (prio 7) extends DWT
+  CYCCNT to 64 bits for micros64 (hal.get_micros); systick_hook drives
+  hal.delay_ms callbacks (delay_tick).
+- All timers on GCLK1 48 MHz.
+  - TC2+TC3 COUNT32, DIV2 -> 24 MHz step timer (hal.f_step_timer), MFRQ,
+    CC0 = period, OVF irq prio 1.
+  - TC4 COUNT16 one-shot 48 MHz step pulse (prio 0, highest).
+  - TCC0 WO[0] PB12 (func G) laser PWM, 24-bit, CCBUF writes, polarity via
+    DRVCTRL.INVEN0 (hardware), not via the core's inverted values.
+  - EIC on 32 kHz ULP with FILTEN, BOTH edges (prio 2). Lines: X lim 0,
+    Y lim 1, Z lim 6 (enabled per $21 via limits_enable), reset 2,
+    feed hold 4, cycle start 5 (always enabled).
+  - USB prio 3.
+- TC CTRLBSET.CMD GOTCHA: it is a SET register; a command written while
+  another is pending gets ORed (STOP 2 | RETRIGGER 1 = UPDATE 3). The core's
+  st_wake_up() calls go_idle() then wake_up() back to back -> timer stayed
+  stopped -> "stuck in Jog". tc_cmd() now waits for CMD==0 after each
+  write (bounded spin 1000). Pulse timer waits for CMD==0 too.
+- Step period CAP GOTCHA: core can request absurd periods at the end of a
+  deceleration (observed 0x1FFFFFFF = 0xFFFFFFFF>>AMASS3 -> 22 s/tick,
+  ~3 min/step) -> motion "frozen" up to ~30 min. Other grblHAL drivers cap
+  in cycles_per_tick; here STEPPER_MAX_PERIOD = 2^20 (44 ms). Low accel
+  ($120=10) made it frequent.
+- stepper_cycles_per_tick: writes CC0, READSYNC count, RETRIGGER if count
+  >= cycles-8 (else it would run to 2^32 = 179 s). min_period from pulse
+  length + TOFF_MIN 2 us.
+
+grblHAL integration (HAL_VERSION 10)
+------------------------------------
+- driver_init: hal.* filled, spindle_register("Laser", SPINDLE_PWM0_NODIR,
+  cap laser/variable/pwm_invert), probe_add(Probe_Default, polled getter),
+  stream_connect(usb_serial_init()), ui_init(). driver_setup called by
+  core later (after it sets interrupt callbacks: grbllib.c sets
+  hal.limits/control.interrupt_callback before driver_setup, so enabling
+  EIC irqs in driver_setup is safe).
+- grbl.* hook table is memset by the core BEFORE driver_init: chain hooks
+  (on_execute_realtime, on_realtime_report...) in driver_init/ui_init.
+- Polarity conventions (grblHAL, NOT GRBL 1.1): input high = triggered,
+  XOR with invert mask ($5 limits, $6 probe (core applies), $14 controls).
+  $4 enable invert per-axis mask, default 7 (TMC2209 EN active low).
+  With nothing wired + pull-ups: limits/probe read triggered (Pn:XYZP) at
+  $5=0/$6=0 -> harmless with $21=0; advise $5=7 $6=1 when unwired.
+  $14 default 7 = NO buttons to GND, unconnected = idle. Boards with saved
+  settings from before keep $14=0 -> boot in alarm "reset asserted".
+- Defaults: src/grbl_defaults.h is -include'd (APP=grbl only) ahead of the
+  core's config.h #ifndef DEFAULT_* chain. Laser mode, $30=1000, $33=20000,
+  $34=0.1 (dot), $0=2, $14=7. Only apply to fresh NVS or $RST=$.
+- $34 > 0 = PWM never fully off (native dot floor). Show-path dot level =
+  off_value if always_on else period/1000 (min 1 count).
+- Stream: TinyUSB OPT_OS_NONE, polled ONLY from foreground (realtime hook
+  + write_n wait loop) -> single context, no locks. usb_poll guarded by a
+  `polling` flag; stops draining CDC FIFO when rxbuf has <128 bytes free
+  (USB flow control does the rest). Realtime chars filtered on intake.
+- Settings flash: NVMCTRL manual write, EB/PBC/WP, IRQs off, CMCC disabled
+  + INVALL + re-enabled, CACHEDIS0/1 during ops.
+- Single chained realtime hook order: usb_serial's execute_realtime, then
+  ui_poll (registered later = called first, then chains to previous).
+
+UI (src/ui.c) internals
+-----------------------
+- ui_poll: busy guard, keys_scan every 5 ms (3 stable samples = 15 ms
+  debounce), at most ONE changed field redrawn per 20 ms (LCD SPI is
+  blocking; keep foreground latency low). Fields have fixed widths; text
+  padded/cut (no spill). shown[] cache cleared by redraw_all().
+- Keys: A show-path (laser_dot_only() in driver clamps pwm_write; bg red
+  RGB(112,0,0)), B feed ovr 100<->50 (5x coarse minus / reset), C spindle
+  ovr likewise. 5-way press: Idle/Jog cycles jog step; Run feed hold;
+  Hold cycle start; Alarm held 1 s -> "$X" via enqueue_gcode.
+- Jogs: grbl.enqueue_gcode("$J=G91G21X..Y..F..") -> core xcommand (single
+  slot, consumed by main loop; refused if slot busy, state not
+  Idle/Jog/Alarm/ToolChange, or motion cancel pending). Feeds are capped
+  by $110/$111 anyway.
+  - step mode: tap = 1 step; taps queue while planner_queued() <
+    max(3, 3mm/step) (never lose taps, never queue a long way). Held >400ms:
+    repeat every >=150ms only when planner_queued() <= 1. Release after
+    repeating -> soft stop (jog cancel, decelerates).
+  - cont mode: 1000 mm jog, release -> soft jog cancel.
+  - opposite key vs current axis direction (jog_dx/jog_dy, reset when not
+    Jog, planner empty and >200 ms since last send) -> HARD stop:
+    CMD_JOG_CANCEL (clears xcommand + rx, allow_pending_jog=Off) then if
+    state==JOG: irq off, st_reset(), irq on, plan_reset(), sync_position(),
+    step_control.flags=0, state_set(STATE_IDLE). Mirrors
+    state_await_motion_cancel without decel. No alarm, position exact
+    unless skipped steps. Then 300 ms: presses opposite to the stopped
+    direction ignored (rocking the 5-way). User confirmed it works.
+  - planner_queued(): avail_max - plan_get_block_buffer_available(), max
+    learned (empty buffer = max). Doesn't count the xcommand slot.
+- Position shown = mpos from sys.position minus gc_get_offset(); feed =
+  st_get_realtime_rate(); power = rpm_overridden if spindle on.
+
+Core bugs found / patched
+-------------------------
+- state_machine.c state_cycle(): CYCLE_COMPLETE and MOTION_CANCEL in the
+  same pass -> state_set(IDLE) clears sys.suspend, then cancel sets it again
+  and installs state_await_motion_cancel -> main loop spins forever in
+  protocol_exec_rt_suspend (screen alive, commands refused, until reset).
+  Patched: `else if` on the cancel. Not yet reported upstream (offered).
+- Not a core bug but beware: protocol_enqueue_realtime_command
+  CMD_JOG_CANCEL only sets EXEC_MOTION_CANCEL under KINEMATICS_API; normally
+  it inserts CAN in the stream via cancel_read_buffer() and the main loop
+  sets the cancel when it reads CAN (state must be JOG then).
+
+Debugging approach that worked
+------------------------------
+- Temporary "|Dbg:" field via grbl.on_realtime_report: timer STOP status,
+  READSYNC count (irqs off), last period, ISR/wake/idle counters,
+  sys.step_control.flags, sys.suspend, st_is_stepping(), NVIC en/pending.
+  Removed after use (not committed). Ask the user for "?" BEFORE ctrl-X
+  (reset clears planner, ALARM:3 after reset in motion is normal).
+- No board on the dev machine: user flashes UF2 (double-slide reset ->
+  drive "Arduino") and reports. Bring-up app (APP=bringup) for board tests.
+
+Pins (also src/wio_map.h, doc/SETUP.txt section 2; keep all in sync)
+--------------------------------------------------------------------
+X step PB08 (13), dir PB09 (15); Y step PB04 (18), dir PB05 (22);
+Z step PB06 (32), dir PB07 (36); EN PA07 (16); limits X PB00 (21),
+Y PB01 (24), Z PA06 (37); probe PB03 (23); laser PB12 (29); air PA05 (26);
+reset PA02 (11), feed hold PA04 (33), cycle start PA21 (38).
+Free: 7 PB14 (EXT14), 8 PB26 (EXT12), 10 PB27 (EXT13), 12 PB16 (no EXT),
+19 PB02 (EXT2, conflicts with reset), 35 PA20 (EXT4, conflicts feed hold),
+40 PA22 (EXT6, conflicts Z limit). Avoid 3/5 (Grove I2C), 27/28 (internal
+I2C). Header map from Seeed variant.cpp (Arduino pkg 1.8.6) BCM -> pin idx;
+beware the #if ROLE block when parsing it. Header pin 17 doubtful (3V3 vs
+GND).
+On-board: keys A PC28 (left), B PC27, C PC26 (right); 5-way U PD20 L PD12
+R PD09 D PD08 press PD10; LCD SERCOM7 SPI 24 MHz MISO PB18 MOSI PB19
+SCK PB20 CS PB21 DC PC6 RST PC7 BL PC5, MADCTL 0xE8; LED PA15.
+
+Ideas / open items
+------------------
+- Z kept on purpose (shows Z use in G-code, e.g. PCB drilling).
+- Driver settings: $450 (Setting_UserDefined_0) "Laser PWM strong drive",
+  bool, default 1, Setting_NonCoreFn (applied at once), stored in the NVS
+  driver area (nvs_alloc in driver_init after hal.nvs is set; flash.c
+  copies hal.nvs.size, which grows with it). Old NVS images: CRC fails ->
+  restore. More driver settings: extend wio_settings + the tables, keep
+  $45x numbers.
+- Laser PWM pin (PB12) has strong drive by default (pin_drive(), DRVSTR):
+  ~1 m cable, possibly an optocoupler input. Step/dir/EN stay normal
+  (CMOS inputs, less EMI); enable there only if long cables misbehave.
+- Possible: report the state_cycle race upstream (grblHAL/core issue).
+- If hard stops cause skipped steps: replace with a very short decel.
+- USB measured 754 kB/s TX / 583 kB/s RX in bringup.

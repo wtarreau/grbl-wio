@@ -95,6 +95,7 @@ Layout
                        last 8 kB
     tools/uf2conv.py   binary to UF2
     doc/SETUP.txt      wiring and grblHAL settings for a laser engraver
+    doc/DESIGN.txt     design notes and pitfalls, for maintainers
 
 
 License
