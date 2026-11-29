@@ -88,7 +88,7 @@ Layout
     src/usb_serial.c   grblHAL stream over the USB CDC port
     src/flash.c        grblHAL settings in flash
     src/ui.c           status screen
-    grbl/              grblHAL core, unmodified (GPLv3)
+    grbl/              grblHAL core, one fix (grbl/ORIGIN) (GPLv3)
     tinyusb/           TinyUSB subset, unmodified (MIT)
     src/startup_samd51.c, cmsis/   Microchip's startup and headers (Apache 2.0)
     ld/samd51p19a.ld   flash after the 16 kB bootloader, settings in the
@@ -107,7 +107,8 @@ under grblHAL's GPLv3 (or later), with credit to their author:
     src/driver.c       grblHAL driver
     src/usb_serial.c   grblHAL stream over USB
 
-Imported code, unmodified, keeps its license:
+Imported code keeps its license (grbl/ORIGIN lists the one change to the
+core):
 
     grbl/              grblHAL core, GPLv3 or later (grbl/COPYING)
     tinyusb/           TinyUSB, MIT (tinyusb/LICENSE)

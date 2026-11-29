@@ -452,7 +452,10 @@ static void state_cycle (uint_fast16_t rt_exec)
     if (rt_exec & EXEC_CYCLE_COMPLETE)
         state_set(gc_state.flags.tool_change ? STATE_TOOL_CHANGE : STATE_IDLE);
 
-    if (rt_exec & (EXEC_MOTION_CANCEL|EXEC_MOTION_CANCEL_FAST)) {
+    // grbl-wio: a motion cancel arriving with the cycle complete has nothing left
+    // to stop. Handling it would set sys.suspend again after state_set(STATE_IDLE)
+    // cleared it, and wait forever for a cycle complete that already happened.
+    else if (rt_exec & (EXEC_MOTION_CANCEL|EXEC_MOTION_CANCEL_FAST)) {
         st_update_plan_block_parameters(!!(rt_exec & EXEC_MOTION_CANCEL_FAST));  // Notify stepper module to recompute for hold deceleration.
         sys.suspend = true;
         sys.step_control.execute_hold = On; // Initiate suspend state with active flag.
