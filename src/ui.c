@@ -64,7 +64,7 @@ static const struct {
 #define JOG_CONT_DIST	1000.0f		/* stopped by the release, or soft limits */
 #define JOG_MAX_QUEUED_MM 3.0f		/* distance that taps may queue... */
 #define JOG_MIN_QUEUED	3		/* ...but at least this many steps */
-#define JOG_STOP_GRACE_MS 300		/* no new jog that soon after a stop */
+#define JOG_STOP_GRACE_MS 300		/* no reverse jog that soon after a stop */
 
 enum { F_STATE, F_X, F_Y, F_Z, F_JOG, F_OVR, F_FEED, F_POWER, F_COUNT };
 
@@ -103,6 +103,7 @@ static struct {
 
 /* the directions of the jogs sent since the motion started (-1, 0, 1) */
 static int8_t jog_dx, jog_dy;
+static int8_t stop_dx, stop_dy;		/* those of the last forced stop */
 static uint32_t jog_sent_at, jog_stopped_at = -JOG_STOP_GRACE_MS;
 
 static bool jog_allowed(void)
@@ -147,6 +148,7 @@ static bool jog_send(uint32_t k)
 static void jog_stop(void)
 {
 	grbl.enqueue_realtime_command(CMD_JOG_CANCEL);
+	stop_dx = jog_dx, stop_dy = jog_dy;
 	jog_dx = jog_dy = 0;
 	kb.cont_jog = kb.repeating = false;
 	jog_stopped_at = millis();
@@ -182,9 +184,11 @@ static void jog_key_pressed(uint32_t k)
 	}
 	/* rocking the 5-way from one side to the other releases the first key
 	 * (which may just have stopped the motion) right before pressing the
-	 * other: that press is part of the stop
+	 * other: that opposite press is part of the stop
 	 */
-	if (millis() - jog_stopped_at < JOG_STOP_GRACE_MS) {
+	if (millis() - jog_stopped_at < JOG_STOP_GRACE_MS &&
+	    (((k & KEY_LEFT) && stop_dx > 0) || ((k & KEY_RIGHT) && stop_dx < 0) ||
+	     ((k & KEY_DOWN) && stop_dy > 0) || ((k & KEY_UP) && stop_dy < 0))) {
 		kb.stopped = true;
 		return;
 	}
