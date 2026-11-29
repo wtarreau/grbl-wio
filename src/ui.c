@@ -7,9 +7,9 @@
  *
  * Keys:
  *   5-way up/down/left/right  jog Y+/Y-/X-/X+ (Idle or Jog states)
- *                             - step sizes: one step per press (up to 3
- *                               queued), repeated while held, and the
- *                               release of a held key stops at once
+ *                             - step sizes: one step per press (up to 3 mm
+ *                               or 3 steps queued), repeated while held,
+ *                               and the release of a held key stops at once
  *                             - "cont": moves while held, stops on release
  *                             - a key against the current motion of its
  *                               axis stops everything
@@ -62,7 +62,8 @@ static const struct {
 };
 #define JOG_STEPS	(sizeof(jog_steps) / sizeof(jog_steps[0]))
 #define JOG_CONT_DIST	1000.0f		/* stopped by the release, or soft limits */
-#define JOG_MAX_QUEUED	3		/* step jogs queued by taps */
+#define JOG_MAX_QUEUED_MM 3.0f		/* distance that taps may queue... */
+#define JOG_MIN_QUEUED	3		/* ...but at least this many steps */
 #define JOG_STOP_GRACE_MS 300		/* no new jog that soon after a stop */
 
 enum { F_STATE, F_X, F_Y, F_Z, F_JOG, F_OVR, F_FEED, F_POWER, F_COUNT };
@@ -191,8 +192,13 @@ static void jog_key_pressed(uint32_t k)
 		return;
 	if (jog_steps[jog_idx].step == 0.0f)
 		kb.cont_jog = jog_send(k);
-	else if (planner_queued() < JOG_MAX_QUEUED)
-		jog_send(k);
+	else {
+		/* taps must never be lost, but must not queue a long way either */
+		unsigned max = (unsigned)(JOG_MAX_QUEUED_MM / jog_steps[jog_idx].step);
+
+		if (planner_queued() < (max > JOG_MIN_QUEUED ? max : JOG_MIN_QUEUED))
+			jog_send(k);
+	}
 }
 
 static void override_toggle(bool feed)
