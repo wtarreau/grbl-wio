@@ -45,6 +45,8 @@ APP_SRC   := src/bringup.c
 endif
 ifeq ($(APP),grbl)
 APP_SRC   := src/main.c src/driver.c src/usb_serial.c src/flash.c src/ui.c $(wildcard grbl/*.c)
+# the board's default settings, ahead of the core's config.h
+CFLAGS    += -include src/grbl_defaults.h
 endif
 
 SRC       := $(BSP_SRC) $(USB_SRC) $(APP_SRC)

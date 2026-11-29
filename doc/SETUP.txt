@@ -257,7 +257,7 @@ cycles and reflashing.
 
 8.2. Copy these from the current machine
 
-  $0      step pulse length in us (TMC2209: 2 is plenty, 5 is the default)
+  $0      step pulse length in us (2, the default here, suits the TMC2209)
   $1      step idle delay in ms; 255 keeps the motors powered when idle
   $2      step pulse invert mask (normally 0)
   $3      direction invert mask (as on the current machine)
@@ -272,6 +272,8 @@ cycles and reflashing.
 
 8.3. Laser settings
 
+The values below are the defaults of this firmware (as is $0=2): a fresh board, or one after "$RST=$", has them already.
+
   $32=1       laser mode: the laser is off while not moving (except with
               the off value below), and power changes do not stop motion.
 
@@ -285,7 +287,7 @@ cycles and reflashing.
               end of the range looks wrong (no mark below some power, or
               marks jumping), try 5000.
 
-  $34=0       PWM off value in percent. ANY value above 0 makes the PWM
+  $34=0.1     PWM off value in percent. ANY value above 0 makes the PWM
               stay at that duty cycle while the laser is "off" (between
               cuts, after M5, when idle, in alarm). This is how the dim
               positioning dot of the GRBL 1.1h fork is obtained:
@@ -321,7 +323,8 @@ cycles and reflashing.
 8.6. Starting from scratch
 
 "$RST=$" restores the default settings, "$RST=#" resets the work offsets,
-"$RST=*" does both. Then type the values of sections 8.2 and 8.3.
+"$RST=*" does both. The laser settings of section 8.3 are then already
+set; type the values of section 8.2.
 
 
 9. First power-up checklist
@@ -343,8 +346,8 @@ power off:
   6. Limit switches, if any: "?" shows "Pn:X" (or Y, Z) while a switch is
      triggered and nothing otherwise; fix with $5 before enabling $21.
   7. Laser connected, power supply on, aimed at a test piece, goggles on:
-     "$32=1", "M3 S10", "G1 X1 F100": a faint mark. "M5".
-  8. "$34=0.1": the dot stays visible when idle.
+     the dot is visible when idle ($34=0.1). "M3 S10", "G1 X1 F100": a
+     faint mark. "M5".
 
 
 10. The screen and the keys
