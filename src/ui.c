@@ -7,9 +7,12 @@
  *
  * Keys:
  *   5-way up/down/left/right  jog Y+/Y-/X-/X+ (Idle or Jog states)
- *                             - step sizes: one step per press, repeated
- *                               while held
+ *                             - step sizes: one step per press (up to 3
+ *                               queued), repeated while held, and the
+ *                               release of a held key stops at once
  *                             - "cont": moves while held, stops on release
+ *                             - a key against the current motion of its
+ *                               axis stops everything
  *   5-way press               Idle: next jog step size
  *                             Run: feed hold, Hold: resume
  *                             Alarm: held 1 s, unlock ($X)
@@ -59,6 +62,8 @@ static const struct {
 };
 #define JOG_STEPS	(sizeof(jog_steps) / sizeof(jog_steps[0]))
 #define JOG_CONT_DIST	1000.0f		/* stopped by the release, or soft limits */
+#define JOG_MAX_QUEUED	3		/* step jogs queued by taps */
+#define JOG_STOP_GRACE_MS 300		/* no new jog that soon after a stop */
 
 enum { F_STATE, F_X, F_Y, F_Z, F_JOG, F_OVR, F_FEED, F_POWER, F_COUNT };
 
@@ -91,7 +96,13 @@ static struct {
 	uint32_t pressed_at, repeat_at;
 	bool long_done;
 	bool cont_jog;			/* a continuous jog is running */
+	bool repeating;			/* the held key's step jogs repeat */
+	bool stopped;			/* this press stopped a jog: no repeat */
 } kb;
+
+/* the directions of the jogs sent since the motion started (-1, 0, 1) */
+static int8_t jog_dx, jog_dy;
+static uint32_t jog_sent_at, jog_stopped_at = -JOG_STOP_GRACE_MS;
 
 static bool jog_allowed(void)
 {
@@ -121,7 +132,67 @@ static bool jog_send(uint32_t k)
 		return false;
 	snprintf(cmd, sizeof(cmd), "$J=G91G21X%.3fY%.3fF%.0f", (double)dx, (double)dy,
 		 (double)jog_steps[jog_idx].feed);
-	return grbl.enqueue_gcode(cmd);
+	if (!grbl.enqueue_gcode(cmd))
+		return false;
+	if (dx)
+		jog_dx = dx > 0 ? 1 : -1;
+	if (dy)
+		jog_dy = dy > 0 ? 1 : -1;
+	jog_sent_at = millis();
+	return true;
+}
+
+/* stops the jog at once (with the deceleration), dropping what is queued */
+static void jog_stop(void)
+{
+	grbl.enqueue_realtime_command(CMD_JOG_CANCEL);
+	jog_dx = jog_dy = 0;
+	kb.cont_jog = kb.repeating = false;
+	jog_stopped_at = millis();
+}
+
+/* moves queued in the planner (the empty buffer is the largest value) */
+static unsigned planner_queued(void)
+{
+	static uint_fast16_t avail_max;
+	uint_fast16_t avail = plan_get_block_buffer_available();
+
+	if (avail > avail_max)
+		avail_max = avail;
+	return avail_max - avail;
+}
+
+/* a direction key pressed: a key against the current motion of its axis
+ * stops everything, the others queue a jog
+ */
+static void jog_key_pressed(uint32_t k)
+{
+	/* nothing moving nor about to: the old directions are void (a jog
+	 * just sent may not have started yet, hence the delay)
+	 */
+	if (state_get() != STATE_JOG && !planner_queued() && millis() - jog_sent_at > 200)
+		jog_dx = jog_dy = 0;
+
+	if (((k & KEY_LEFT) && jog_dx > 0) || ((k & KEY_RIGHT) && jog_dx < 0) ||
+	    ((k & KEY_DOWN) && jog_dy > 0) || ((k & KEY_UP) && jog_dy < 0)) {
+		jog_stop();
+		kb.stopped = true;
+		return;
+	}
+	/* rocking the 5-way from one side to the other releases the first key
+	 * (which may just have stopped the motion) right before pressing the
+	 * other: that press is part of the stop
+	 */
+	if (millis() - jog_stopped_at < JOG_STOP_GRACE_MS) {
+		kb.stopped = true;
+		return;
+	}
+	if (!jog_allowed())
+		return;
+	if (jog_steps[jog_idx].step == 0.0f)
+		kb.cont_jog = jog_send(k);
+	else if (planner_queued() < JOG_MAX_QUEUED)
+		jog_send(k);
 }
 
 static void override_toggle(bool feed)
@@ -154,14 +225,8 @@ static void key_pressed(uint32_t k)
 {
 	sys_state_t st = state_get();
 
-	if (k & KEYS_JOG) {
-		if (!jog_allowed())
-			return;
-		if (jog_steps[jog_idx].step == 0.0f)
-			kb.cont_jog = jog_send(k);
-		else
-			jog_send(k);
-	}
+	if (k & KEYS_JOG)
+		jog_key_pressed(k);
 	if (k & KEY_PRESS) {
 		if (st == STATE_IDLE || st == STATE_JOG)
 			jog_idx = (jog_idx + 1) % JOG_STEPS;
@@ -181,23 +246,13 @@ static void key_pressed(uint32_t k)
 		override_toggle(false);
 }
 
+/* releasing a continuous jog, or step jogs that were repeating, stops the
+ * motion at once; a single tap's step is completed
+ */
 static void key_released(uint32_t k)
 {
-	if ((k & KEYS_JOG) && kb.cont_jog) {
-		kb.cont_jog = false;
-		grbl.enqueue_realtime_command(CMD_JOG_CANCEL);
-	}
-}
-
-/* moves queued in the planner (the empty buffer is the largest value) */
-static unsigned planner_queued(void)
-{
-	static uint_fast16_t avail_max;
-	uint_fast16_t avail = plan_get_block_buffer_available();
-
-	if (avail > avail_max)
-		avail_max = avail;
-	return avail_max - avail;
+	if ((k & KEYS_JOG) && (kb.cont_jog || kb.repeating))
+		jog_stop();
 }
 
 static void key_held(uint32_t k, uint32_t held_ms)
@@ -206,10 +261,11 @@ static void key_held(uint32_t k, uint32_t held_ms)
 	 * almost done: they must not pile up and go on after the release.
 	 */
 	if ((k & KEYS_JOG) && jog_steps[jog_idx].step != 0.0f &&
-	    held_ms >= REPEAT_DELAY_MS && millis() - kb.repeat_at >= REPEAT_MS &&
+	    !kb.stopped && held_ms >= REPEAT_DELAY_MS && millis() - kb.repeat_at >= REPEAT_MS &&
 	    jog_allowed() && planner_queued() <= 1) {
 		kb.repeat_at = millis();
-		jog_send(k);
+		if (jog_send(k))
+			kb.repeating = true;
 	}
 	if ((k & KEY_PRESS) && held_ms >= LONG_PRESS_MS && !kb.long_done) {
 		kb.long_done = true;
@@ -243,7 +299,7 @@ static void keys_scan(void)
 				key_released(released);
 			if (pressed) {
 				kb.pressed_at = kb.repeat_at = now;
-				kb.long_done = false;
+				kb.long_done = kb.stopped = false;
 				key_pressed(pressed);
 			}
 		}
