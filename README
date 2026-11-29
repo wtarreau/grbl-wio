@@ -12,7 +12,8 @@ No Arduino, no PlatformIO: a Makefile, arm-none-eabi-gcc and newlib-nano.
 Building
 --------
 
-    make             # build/bringup/bringup.{elf,bin,uf2}: board test
+    make             # build/grbl/grbl.{elf,bin,uf2}: grblHAL
+    make APP=bringup # build/bringup/bringup.{elf,bin,uf2}: board test
 
 Paths that may be overridden on the command line:
 
@@ -36,6 +37,19 @@ port at 1200 bps reboots into the bootloader, like with Arduino sketches),
 with bossac from Seeed's Arduino package:
 
     make flash PORT=/dev/ttyACM0 BOSSAC=~/arduino/data/packages/Seeeduino/tools/bossac/1.8.0-48-gb176eee/bossac
+
+
+grblHAL (APP=grbl)
+------------------
+
+The core is in grbl/ (see grbl/ORIGIN for its version), the driver in
+src/driver.c. The machine's signals on the 40-pin header are listed in
+src/wio_map.h: X/Y/Z step and direction, one enable for all drivers, X/Y/Z
+limits, probe, laser PWM, air assist (M8). All 3.3 V, inputs NOT 5 V
+tolerant.
+
+The settings are kept in the last 8 kB of the flash: they survive
+reflashing as long as the image does not grow into them.
 
 
 Bring-up test (APP=bringup)
@@ -64,6 +78,12 @@ Layout
     src/lcd.c          ILI9341 on SERCOM7 SPI, text with espux's font
     src/keys.c         top keys and 5-way switch
     src/bringup.c      the bring-up test program
+    src/main.c         grblHAL's entry
+    src/driver.c       grblHAL driver: timers, GPIO, laser PWM, limits
+    src/wio_map.h      the machine's pins on the 40-pin header
+    src/usb_serial.c   grblHAL stream over the USB CDC port
+    src/flash.c        grblHAL settings in flash
+    grbl/              grblHAL core, unmodified (GPLv3)
     tinyusb/           TinyUSB subset, unmodified (MIT)
     src/startup_samd51.c, cmsis/   Microchip's startup and headers (Apache 2.0)
     ld/samd51p19a.ld   flash after the 16 kB bootloader, settings in the

@@ -4,9 +4,10 @@
 #   make flash-uf2    copies the UF2 to the bootloader's drive (UF2_DIR)
 #   make flash        uploads with bossac (PORT), through the 1200 bps touch
 #
-# APP selects the program: "bringup" (board test) for now.
+# APP selects the program: "grbl" (grblHAL, the default) or "bringup" (board
+# test).
 
-APP       ?= bringup
+APP       ?= grbl
 CROSS     ?= arm-none-eabi-
 CC        := $(CROSS)gcc
 OBJCOPY   := $(CROSS)objcopy
@@ -42,6 +43,9 @@ USB_SRC   := $(TINYUSB)/src/tusb.c $(TINYUSB)/src/common/tusb_fifo.c \
 ifeq ($(APP),bringup)
 APP_SRC   := src/bringup.c
 endif
+ifeq ($(APP),grbl)
+APP_SRC   := src/main.c src/driver.c src/usb_serial.c src/flash.c $(wildcard grbl/*.c)
+endif
 
 SRC       := $(BSP_SRC) $(USB_SRC) $(APP_SRC)
 # objects named after their path so that equal basenames do not collide
@@ -52,6 +56,11 @@ all: $(BUILD)/$(APP).uf2
 $(BUILD)/obj/up/%.o: ../%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -c -o $@ $<
+
+# the core is not -Wextra clean
+$(BUILD)/obj/grbl/%.o: grbl/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(filter-out -Wextra,$(CFLAGS)) -Wno-format -Wno-unused-but-set-variable -MMD -c -o $@ $<
 
 $(BUILD)/obj/%.o: %.c
 	@mkdir -p $(dir $@)
