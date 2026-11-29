@@ -135,9 +135,10 @@ power: "M3 S10" with $32=1, the dot should appear), put a fast non-inverting
 buffer powered from 5 V (74AHCT125, 74HCT245, or one channel of the shifter
 used for the drivers) between pin 29 and the module.
 
-Pin 29 uses the SAMD51's strong output drive: several times the current
-of a normal pin at the same levels, for an optocoupler input (an LED that
-wants 5-10 mA) and for a long cable. A cable of about 1 m to the module is
+Pin 29 uses the SAMD51's strong output drive by default ($450=1, section
+8.3): several times the current of a normal pin at the same levels, for an
+optocoupler input (an LED that wants 5-10 mA) and for a long cable.
+$450=0 selects the normal drive, with slower edges, which radiate less. A cable of about 1 m to the module is
 fine at 20 kHz; what matters with it is the ground:
 
   - The module's connector usually has +12/24 V, GND and PWM, and its GND
@@ -243,7 +244,7 @@ ground returns, not from the length itself.
 The step, direction and enable outputs use the SAMD51's normal drive
 strength: the TMC2209's inputs draw no current, and the faster edges of
 the strong drive would radiate more. Only the laser PWM uses the strong
-drive (section 4).
+drive by default (section 4, $450).
 
 
 7. Connecting to a computer
@@ -347,6 +348,11 @@ $14=7): a fresh board, or one after "$RST=$", has them already.
 
   $16=0       spindle signals invert mask. Bit 2 (value 4) inverts the PWM
               for modules with an active-low input; done by the hardware.
+
+  $450=1      laser PWM pin drive (a setting of this firmware): 1 strong,
+              0 normal. Strong suits optocoupler inputs and long cables;
+              try 0 if the PWM rings or disturbs something nearby. Takes
+              effect immediately.
 
 8.4. Air assist
 

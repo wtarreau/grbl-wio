@@ -32,6 +32,7 @@
 #include "grbl/task.h"
 #include "grbl/state_machine.h"
 #include "grbl/machine_limits.h"
+#include "grbl/nvs_buffer.h"
 
 #define GCLK_TIMERS_HZ		48000000UL
 #define STEPPER_TIMER_HZ	(GCLK_TIMERS_HZ / 2)
@@ -495,6 +496,74 @@ static bool spindle_config(spindle_ptrs_t *spindle)
 	return true;
 }
 
+/* ----- the driver's own settings ($450) ----- */
+
+#define SETTING_PWM_STRONG	Setting_UserDefined_0	/* $450 */
+
+static struct {
+	uint8_t pwm_strong;		/* laser PWM pin with the strong drive */
+} wio_settings;
+
+static nvs_address_t nvs_address;
+
+static status_code_t set_pwm_strong(setting_id_t id, uint_fast16_t value)
+{
+	wio_settings.pwm_strong = value != 0;
+	pin_drive(LASER_PWM_PIN, wio_settings.pwm_strong);
+	return Status_OK;
+}
+
+static uint32_t get_pwm_strong(setting_id_t id)
+{
+	return wio_settings.pwm_strong;
+}
+
+static const setting_detail_t wio_setting_list[] = {
+	{ SETTING_PWM_STRONG, Group_Spindle, "Laser PWM strong drive", NULL, Format_Bool, NULL,
+	  NULL, NULL, Setting_NonCoreFn, set_pwm_strong, get_pwm_strong, NULL, { 0 } },
+};
+
+static const setting_descr_t wio_setting_descr[] = {
+	{ SETTING_PWM_STRONG, "Strong output drive on the laser PWM pin (header pin 29): "
+	  "several times the current, for an optocoupler input or a long cable, "
+	  "and faster edges. 0 = the normal drive of the other outputs." },
+};
+
+static void wio_settings_save(void)
+{
+	hal.nvs.memcpy_to_nvs(nvs_address, (uint8_t *)&wio_settings, sizeof(wio_settings), true);
+}
+
+static void wio_settings_restore(void)
+{
+	wio_settings.pwm_strong = 1;
+	wio_settings_save();
+}
+
+static void wio_settings_load(void)
+{
+	if (hal.nvs.memcpy_from_nvs((uint8_t *)&wio_settings, nvs_address, sizeof(wio_settings),
+				    true) != NVS_TransferResult_OK)
+		wio_settings_restore();
+}
+
+static void wio_settings_register(void)
+{
+	static setting_details_t details = {
+		.settings = wio_setting_list,
+		.n_settings = sizeof(wio_setting_list) / sizeof(wio_setting_list[0]),
+		.descriptions = wio_setting_descr,
+		.n_descriptions = sizeof(wio_setting_descr) / sizeof(wio_setting_descr[0]),
+		.save = wio_settings_save,
+		.load = wio_settings_load,
+		.restore = wio_settings_restore,
+	};
+
+	wio_settings.pwm_strong = 1;	/* used if the NVS has no room */
+	if ((nvs_address = nvs_alloc(sizeof(wio_settings))))
+		settings_register(&details);
+}
+
 static void pwm_init(void)
 {
 	GCLK->PCHCTRL[TCC0_GCLK_ID].reg = GCLK_PCHCTRL_GEN_GCLK1 | GCLK_PCHCTRL_CHEN;
@@ -505,7 +574,7 @@ static void pwm_init(void)
 	pin_output(LASER_PWM_PIN, 0);
 	pin_func(LASER_PWM_PIN, LASER_PWM_FUNC);
 	/* the laser's cable can be ~1 m and its input an optocoupler's LED */
-	pin_strong(LASER_PWM_PIN);
+	pin_drive(LASER_PWM_PIN, wio_settings.pwm_strong);
 }
 
 /* ----- air assist ----- */
@@ -761,6 +830,7 @@ bool driver_init(void)
 	hal.nvs.type = NVS_Flash;
 	hal.nvs.memcpy_from_flash = memcpy_from_flash;
 	hal.nvs.memcpy_to_flash = memcpy_to_flash;
+	wio_settings_register();	/* after hal.nvs, before the core loads */
 
 	hal.limits_cap.min.x = hal.limits_cap.min.y = hal.limits_cap.min.z = On;
 	hal.signals_cap.reset = hal.signals_cap.feed_hold = hal.signals_cap.cycle_start = On;

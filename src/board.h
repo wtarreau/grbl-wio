@@ -112,12 +112,15 @@ static inline void pin_func(int p, int fn)
 	g->PINCFG[b].reg |= PORT_PINCFG_PMUXEN;
 }
 
-/* strong output drive (DRVSTR): several times the current at the same
- * levels, faster edges into long cables; also more ringing and emissions
+/* strong (or normal) output drive, DRVSTR: several times the current at the
+ * same levels, faster edges into long cables; also more ringing and emissions
  */
-static inline void pin_strong(int p)
+static inline void pin_drive(int p, int strong)
 {
-	PORT->Group[PIN_GRP(p)].PINCFG[PIN_BIT(p)].reg |= PORT_PINCFG_DRVSTR;
+	if (strong)
+		PORT->Group[PIN_GRP(p)].PINCFG[PIN_BIT(p)].reg |= PORT_PINCFG_DRVSTR;
+	else
+		PORT->Group[PIN_GRP(p)].PINCFG[PIN_BIT(p)].reg &= ~PORT_PINCFG_DRVSTR;
 }
 
 /* clock.c */
