@@ -1,0 +1,94 @@
+grbl-wio - grblHAL on the Wio Terminal
+======================================
+
+A grblHAL driver for Seeed's Wio Terminal (ATSAMD51P19A, Cortex-M4F at
+120 MHz, 512 kB flash, 192 kB RAM), aimed at a laser engraver: a USB serial
+port like the Arduino Nano's, the machine's state on the LCD, jogging with
+the 5-way switch and shortcuts on the top keys.
+
+No Arduino, no PlatformIO: a Makefile, arm-none-eabi-gcc and newlib-nano.
+
+
+Building
+--------
+
+    make             # build/bringup/bringup.{elf,bin,uf2}: board test
+
+Paths that may be overridden on the command line:
+
+    CROSS=arm-none-eabi-     the toolchain's prefix
+    ESPUX=../espux           espux, for its 8x16 font
+    TINYUSB=tinyusb          TinyUSB (the subset in tinyusb/, see its README)
+
+
+Flashing
+--------
+
+The Wio's UF2 bootloader stays in place and cannot be overwritten: whatever
+happens to the application, a double tap on the power switch's reset
+position brings it back (the blue LED pulses, a drive named "Arduino"
+appears). Then either:
+
+    make flash-uf2 [UF2_DIR=/media/$USER/Arduino]
+
+or, without touching the board when an application is running (opening the
+port at 1200 bps reboots into the bootloader, like with Arduino sketches),
+with bossac from Seeed's Arduino package:
+
+    make flash PORT=/dev/ttyACM0 BOSSAC=~/arduino/data/packages/Seeeduino/tools/bossac/1.8.0-48-gb176eee/bossac
+
+
+Bring-up test (APP=bringup)
+---------------------------
+
+Checks the clocks, the LCD, the keys and the USB serial port:
+
+  - the blue LED blinks once a second (clocks and SysTick are fine);
+  - the LCD shows the uptime, the USB state and the keys pressed;
+  - on the serial port (any baud rate, it is ignored), what is typed is
+    echoed back, and:
+
+      T   sends 1 MiB:     cat /dev/ttyACM0 > /dev/null (in another terminal)
+      R   receives 1 MiB:  head -c 1M /dev/zero > /dev/ttyACM0
+      B   reboots into the bootloader
+
+    the rates are printed on the port and shown on the LCD.
+
+
+Layout
+------
+
+    src/board.h        pins of the on-board devices, PORT helpers
+    src/clock.c        120 MHz clock tree, millis(), micros(), delays
+    src/usb.c          USB CDC serial port (TinyUSB), descriptors
+    src/lcd.c          ILI9341 on SERCOM7 SPI, text with espux's font
+    src/keys.c         top keys and 5-way switch
+    src/bringup.c      the bring-up test program
+    tinyusb/           TinyUSB subset, unmodified (MIT)
+    src/startup_samd51.c, cmsis/   Microchip's startup and headers (Apache 2.0)
+    ld/samd51p19a.ld   flash after the 16 kB bootloader, settings in the
+                       last 8 kB
+    tools/uf2conv.py   binary to UF2
+
+
+License
+-------
+
+The files written for grbl-wio are under the MIT license (see LICENSE),
+except two which follow grblHAL's own drivers closely and are therefore
+under grblHAL's GPLv3 (or later), with credit to their author:
+
+    src/driver.c       grblHAL driver
+    src/usb_serial.c   grblHAL stream over USB
+
+Imported code, unmodified, keeps its license:
+
+    grbl/              grblHAL core, GPLv3 or later (grbl/COPYING)
+    tinyusb/           TinyUSB, MIT (tinyusb/LICENSE)
+    cmsis/, src/startup_samd51.c, ld/samd51p19a.ld
+                       Microchip's and ARM's, Apache 2.0
+
+The grblHAL firmware (APP=grbl) links the GPLv3 core, so its binary as a
+whole is distributed under the GPLv3. The bring-up test (APP=bringup) only
+uses MIT and Apache 2.0 code. Everything outside of grbl/, src/driver.c and
+src/usb_serial.c may be reused under its own license in other projects.
