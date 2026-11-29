@@ -25,6 +25,8 @@
 #include "wio_map.h"
 #include "flash.h"
 #include "usb_serial.h"
+#include "ui.h"
+#include "driver.h"
 #include "grbl/hal.h"
 #include "grbl/protocol.h"
 #include "grbl/task.h"
@@ -302,9 +304,30 @@ static control_signals_t control_get_state(void)
 
 /* ----- laser (PWM spindle) ----- */
 
+/* the value asked by the core, and the cap applied in "show path" mode */
+static volatile uint32_t pwm_req, pwm_dot = 1;
+static volatile bool dot_only;
+
+/* called from the stepper interrupt in laser mode, and from the foreground */
 static inline void pwm_write(uint32_t v)
 {
-	PWM_TIMER->CCBUF[LASER_PWM_CC].reg = v;
+	pwm_req = v;
+	PWM_TIMER->CCBUF[LASER_PWM_CC].reg = (dot_only && v > pwm_dot) ? pwm_dot : v;
+}
+
+void laser_dot_only(bool on)
+{
+	uint32_t prim = __get_PRIMASK();
+
+	__disable_irq();
+	dot_only = on;
+	pwm_write(pwm_req);
+	__set_PRIMASK(prim);
+}
+
+bool laser_dot_is_on(void)
+{
+	return dot_only;
 }
 
 static void pwm_off(spindle_ptrs_t *spindle)
@@ -407,7 +430,12 @@ static bool spindle_config(spindle_ptrs_t *spindle)
 		PWM_TIMER->DRVCTRL.reg = invert ? (TCC_DRVCTRL_INVEN0 << LASER_PWM_CC) : 0;
 		PWM_TIMER->PER.reg = spindle_pwm.period - 1;
 		/* start at the off value: $34 > 0 keeps a dim dot */
-		PWM_TIMER->CC[LASER_PWM_CC].reg = spindle_pwm.flags.always_on ? spindle_pwm.off_value : 0;
+		pwm_req = spindle_pwm.flags.always_on ? spindle_pwm.off_value : 0;
+		PWM_TIMER->CC[LASER_PWM_CC].reg = pwm_req;
+		/* the "show path" level: the off value, else 0.1 % */
+		pwm_dot = spindle_pwm.flags.always_on ? spindle_pwm.off_value : spindle_pwm.period / 1000;
+		if (!pwm_dot)
+			pwm_dot = 1;
 		while (PWM_TIMER->SYNCBUSY.reg)
 			;
 		PWM_TIMER->CTRLA.bit.ENABLE = 1;
@@ -697,6 +725,7 @@ bool driver_init(void)
 	probe_add(Probe_Default, 0xff, IRQ_Mode_None, NULL, probe_get_input);
 
 	stream_connect(usb_serial_init());
+	ui_init();
 
 	return hal.version == 10;
 }

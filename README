@@ -48,7 +48,8 @@ src/wio_map.h: X/Y/Z step and direction, one enable for all drivers, X/Y/Z
 limits, probe, laser PWM, air assist (M8). All 3.3 V, inputs NOT 5 V
 tolerant.
 
-The settings are kept in the last 8 kB of the flash: they survive
+The LCD shows the state, the work position, the feed rate and the laser
+power. The settings are kept in the last 8 kB of the flash: they survive
 reflashing as long as the image does not grow into them.
 
 
@@ -83,6 +84,7 @@ Layout
     src/wio_map.h      the machine's pins on the 40-pin header
     src/usb_serial.c   grblHAL stream over the USB CDC port
     src/flash.c        grblHAL settings in flash
+    src/ui.c           status screen
     grbl/              grblHAL core, unmodified (GPLv3)
     tinyusb/           TinyUSB subset, unmodified (MIT)
     src/startup_samd51.c, cmsis/   Microchip's startup and headers (Apache 2.0)

@@ -44,7 +44,7 @@ ifeq ($(APP),bringup)
 APP_SRC   := src/bringup.c
 endif
 ifeq ($(APP),grbl)
-APP_SRC   := src/main.c src/driver.c src/usb_serial.c src/flash.c $(wildcard grbl/*.c)
+APP_SRC   := src/main.c src/driver.c src/usb_serial.c src/flash.c src/ui.c $(wildcard grbl/*.c)
 endif
 
 SRC       := $(BSP_SRC) $(USB_SRC) $(APP_SRC)
