@@ -1,0 +1,399 @@
+grbl-wio - wiring and settings
+==============================
+
+This describes how to connect a laser engraver (two or three stepper
+drivers, a PWM-controlled laser module, optional limit switches, probe and
+air assist) to the Wio Terminal running grbl-wio, and how to configure
+grblHAL for it, in particular when coming from GRBL 1.1h on an Arduino Nano.
+
+The pin assignments come from src/wio_map.h: if this document and that file
+disagree, the file is right.
+
+
+1. Electrical rules
+-------------------
+
+  - The SAMD51 is a 3.3 V chip. Its outputs swing 0 to 3.3 V, and its
+    inputs must NEVER see more than 3.3 V: they are not 5 V tolerant. A
+    limit switch, probe or sensor pulled up to 5 V (as on most Arduino CNC
+    shields) will damage the pin, possibly the chip.
+
+  - Inputs (limits, probe) have the chip's internal pull-ups (about
+    40 kOhm) to 3.3 V enabled: wire each switch between its pin and GND,
+    nothing else is needed. Do not add external pull-ups to 5 V.
+
+  - All grounds must be common: Wio GND, stepper drivers' logic GND, laser
+    module's signal GND, power supply GND. The 40-pin header has eight GND
+    pins (6, 9, 14, 20, 25, 30, 34, 39).
+
+  - The header's 5 V pins (2, 4) come from the USB connector: fine for a
+    level shifter or a few mA of logic, not for motors, the laser or fans.
+    The 3.3 V pin (1) is the board's regulator, same remark.
+
+  - The Wio is powered by its USB-C cable. While it boots, while it sits in
+    the bootloader, and while it is being flashed, all the header pins are
+    floating inputs. Make sure that the laser module stays off with its PWM
+    input floating (most have a pull-down; if unsure, add a 10 kOhm resistor
+    from the PWM line to GND), and never flash with the laser powered and
+    aimed at something that burns.
+
+
+2. The 40-pin header
+--------------------
+
+The header is the Raspberry Pi compatible one at the back. Its pin 1 is
+3.3 V. To find it without a picture: with the Wio powered over USB, measure
+with a multimeter against any GND pin; pin 1 reads 3.3 V and its neighbour
+in the other row, pin 2, reads 5 V, as does pin 4 next to it.
+
+Odd pins are in one row, even pins in the other:
+
+    function        SAMD51  pin | pin  SAMD51  function
+    --------------  ------  --- | ---  ------  --------------
+    3.3 V                     1 | 2            5 V (USB)
+    (Grove I2C SDA) PA17      3 | 4            5 V (USB)
+    (Grove I2C SCL) PA16      5 | 6            GND
+                    PB14      7 | 8    PB26
+    GND                       9 | 10   PB27
+                    PA02     11 | 12   PB16
+    X step          PB08     13 | 14           GND
+    X direction     PB09     15 | 16   PA07    steppers enable
+    GND                      17 | 18   PB04    Y step
+                    PB02     19 | 20           GND
+    X limit         PB00     21 | 22   PB05    Y direction
+    probe           PB03     23 | 24   PB01    Y limit
+    GND                      25 | 26   PA05    air assist (M8)
+    (internal I2C)  PA13     27 | 28   PA12    (internal I2C)
+    laser PWM       PB12     29 | 30           GND
+                    PB13     31 | 32   PB06    Z step
+                    PA04     33 | 34           GND
+                    PA20     35 | 36   PB07    Z direction
+    Z limit         PA06     37 | 38   PA21
+    GND                      39 | 40   PA22
+
+    (pin 17 is 3.3 V on a Raspberry Pi but listed as GND in Seeed's
+     Arduino files for the Wio: measure it before relying on it, or simply
+     do not use it)
+
+Pins 3/5 are also the Grove connector's I2C bus and 27/28 the internal bus
+of the accelerometer: they are deliberately left out. The unlabelled pins
+are free for later use.
+
+
+3. Stepper drivers (TMC2209)
+----------------------------
+
+Per axis, connect the Wio's step and direction pins to the driver's STEP
+and DIR inputs, the steppers enable pin (16) to every driver's EN input,
+and the grounds together.
+
+    signal          Wio pin    TMC2209 module
+    --------------  -------    --------------
+    X step          13         STEP (X driver)
+    X direction     15         DIR  (X driver)
+    Y step          18         STEP (Y driver)
+    Y direction     22         DIR  (Y driver)
+    Z step          32         STEP (Z driver, if any)
+    Z direction     36         DIR  (Z driver, if any)
+    enable          16         EN of all drivers
+    GND             any GND    GND (logic side)
+
+The TMC2209's logic inputs are referenced to its VIO supply pin. A high
+level must reach a good fraction of VIO (check your module's datasheet; it
+is typically around 0.7 x VIO):
+
+  - if the drivers' VIO can be supplied with 3.3 V (from the Wio's pin 1,
+    a few mA are enough), do that: the Wio's 3.3 V levels are then
+    perfectly valid and no level shifter is needed;
+
+  - if VIO is tied to 5 V on the board carrying the drivers (a CNC shield
+    for example), 3.3 V is marginal: use a 5 V-powered 74HCT245 or
+    74AHCT125 (HCT/AHCT: they accept 3.3 V inputs) between the Wio and the
+    drivers' STEP, DIR and EN.
+
+EN is active low on the TMC2209 (low = motor powered): this is what
+grblHAL does by default ($4, see below).
+
+The microstepping (MS1/MS2 pins or UART) stays configured on the drivers
+as it is today: it only affects the steps/mm settings ($100-$102), which
+can be copied from the current machine.
+
+
+4. Laser module
+---------------
+
+    signal          Wio pin    laser module
+    --------------  -------    ------------
+    laser PWM       29         PWM / TTL input
+    GND             any GND    signal GND
+
+The PWM runs from a 48 MHz timer. Its resolution is 48 MHz / frequency:
+2400 steps at 20 kHz, 9600 at 5 kHz, 48000 at 1 kHz.
+
+If the module's input does not switch reliably from 3.3 V (test it at low
+power: "M3 S10" with $32=1, the dot should appear), put a fast non-inverting
+buffer powered from 5 V (74AHCT125, 74HCT245, or one channel of the shifter
+used for the drivers) between pin 29 and the module.
+
+Air assist: pin 26 goes high with M8 and low with M9. It must drive a
+relay or MOSFET module (one with its own driver transistor, accepting a
+3.3 V input), never a pump or a relay coil directly.
+
+
+5. Limit switches and probe (optional)
+--------------------------------------
+
+    signal          Wio pin    wiring
+    --------------  -------    ------
+    X limit         21         switch between pin 21 and GND
+    Y limit         24         switch between pin 24 and GND
+    Z limit         37         switch between pin 37 and GND
+    probe           23         probe contact between pin 23 and GND
+
+Normally closed switches are the safer choice: a broken wire then reads as
+"triggered". Their inputs have a hardware filter on the Wio's 32 kHz clock
+that removes short glitches; long wires still benefit from a 100 nF
+capacitor between the pin and GND near the board, and a stronger pull-up
+(section 6).
+
+
+6. Cables, lengths and noise
+----------------------------
+
+Cables of about 50 cm between the Wio and the drivers, the laser or the
+switches are fine. The fastest signals are the step pulses, a few tens of
+kHz at most, each lasting microseconds ($0): a signal needs about 2.5 ns to
+cross 50 cm and the cable adds 30-50 pF, which the SAMD51's outputs charge
+in a few ns. Ringing on the edges is over long before the TMC2209 (which
+needs 100 ns pulses) or the laser module (20 kHz PWM, 50 us period) look at
+the signal. Cable problems at these frequencies come from interference and
+ground returns, not from the length itself.
+
+  - Each signal needs its own ground return in the same cable: a ribbon
+    cable alternating signal and ground wires (10 wires for 5 signals),
+    or twisted pairs. Not a bundle of signals with one lone GND wire.
+
+  - Keep these cables away from the motor phase wires and the laser's
+    power wires: the TMC2209's outputs switch tens of volts very quickly
+    and couple into parallel wires. Crossing at a right angle is fine,
+    running alongside for 50 cm is not.
+
+  - Ground everything at one point: the Wio is grounded through USB to the
+    computer, the laser supply may be earthed. Join the grounds once, near
+    the drivers or the power supply, not through several paths (ground
+    loops add noise).
+
+  - The inputs are the weak spot: the internal pull-ups are weak (about
+    40 kOhm) and a long wire to a limit switch or the probe picks up noise
+    easily. With long wires, add at the Wio end:
+      - an external pull-up of 2.2 to 4.7 kOhm to 3.3 V (pin 1), never to
+        5 V,
+      - a 100 nF capacitor between the input and GND,
+    and prefer normally closed switches: a broken wire then stops the
+    machine instead of hiding a triggered switch. The hardware filter on
+    the inputs already removes short spikes, these make them far more
+    robust.
+
+  - Optionally, a 33 to 100 Ohm series resistor on each output at the Wio
+    end damps the ringing and protects the pin if the wire ever touches
+    something it should not.
+
+  - Level shifters, when used (section 3), go at the Wio end: they then
+    drive the cable, harder and with a full 5 V swing, which leaves more
+    margin against noise at the far end. With the drivers' VIO fed with
+    3.3 V and no shifter, the rules above are enough.
+
+The outputs use the SAMD51's normal drive strength. A strong drive mode
+exists and would give faster edges, but these also radiate more; it is not
+needed at these lengths.
+
+
+7. Connecting to a computer
+---------------------------
+
+The Wio shows up as a USB serial port (/dev/ttyACM0 on Linux, a COM port on
+Windows, VID:PID 2886:802D). The baud rate setting is ignored: any value
+works, and data goes as fast as USB full speed allows (about 580 kB/s from
+the computer measured on the bring-up test, versus 23 kB/s for a Nano at
+230400 bauds).
+
+Opening the port at exactly 1200 bauds and closing it reboots into the
+bootloader (this is how "make flash" works): do not configure a sender for
+1200 bauds.
+
+LightBurn and LaserGRBL use it as a GRBL device. Any terminal (picocom,
+minicom, screen, CuteCom...) works for the commands below.
+
+
+8. Settings
+-----------
+
+grblHAL keeps the GRBL 1.1 setting numbers, so most of a GRBL 1.1h "$$"
+listing can be pasted as is. A few settings changed meaning, others are new.
+Settings are typed as "$<n>=<value>" and listed with "$$"; "$<n>" alone
+shows one setting and "$SED=<n>" prints its description.
+
+They are stored in the flash, written when changed, and survive both power
+cycles and reflashing.
+
+8.1. Do NOT copy these from GRBL 1.1h
+
+  $4  Stepper enable invert. In GRBL 1.1 a boolean where 0 means "enable
+      pin low when enabled". In grblHAL a per axis mask where 0 means
+      "enable pin high when enabled". The default here is 7 (all inverted),
+      which is right for the TMC2209's active-low EN. Copying "$4=0" from
+      the old machine would leave the motors unpowered.
+      Only the X bit is used: one pin enables all drivers.
+
+  $5  Limit pins invert. grblHAL takes a high level as "triggered"; with
+      the internal pull-ups:
+        normally closed switches to GND: $5=0
+        normally open switches to GND:   $5=7
+      (GRBL 1.1 used $5=0 for normally open switches.) Without switches,
+      leave it at 0 and keep $21=0.
+
+  $6  Probe invert. Same rule: a probe that connects pin 23 to GND when it
+      touches needs $6=1.
+
+8.2. Copy these from the current machine
+
+  $0      step pulse length in us (TMC2209: 2 is plenty, 5 is the default)
+  $1      step idle delay in ms; 255 keeps the motors powered when idle
+  $2      step pulse invert mask (normally 0)
+  $3      direction invert mask (as on the current machine)
+  $11     junction deviation (mm)
+  $12     arc tolerance (mm)
+  $13     report in inches (0)
+  $20-$27 soft limits, hard limits, homing, if used
+  $100-$102  steps/mm of X, Y, Z
+  $110-$112  maximum rates in mm/min
+  $120-$122  accelerations in mm/s^2
+  $130-$132  maximum travels in mm
+
+8.3. Laser settings
+
+  $32=1       laser mode: the laser is off while not moving (except with
+              the off value below), and power changes do not stop motion.
+
+  $30=1000    S value of full power. Must match what the sender emits
+              (LightBurn's and LaserGRBL's default "S max" is 1000).
+  $31=0       S value of zero power.
+
+  $33=20000   PWM frequency in Hz. The modules accept up to 20 kHz. Higher
+              frequencies give smoother power at slow speed but some
+              drivers respond less linearly at low duty cycles; if the low
+              end of the range looks wrong (no mark below some power, or
+              marks jumping), try 5000.
+
+  $34=0       PWM off value in percent. ANY value above 0 makes the PWM
+              stay at that duty cycle while the laser is "off" (between
+              cuts, after M5, when idle, in alarm). This is how the dim
+              positioning dot of the GRBL 1.1h fork is obtained:
+                $34=0.1   dot always visible (0.1 % = 2 PWM steps at 20 kHz;
+                          raise to 0.2-0.5 if it is too faint to see)
+              The dot is on as soon as grblHAL has started, until the Wio
+              is unplugged. Not suitable for materials that react to a
+              very weak beam.
+
+  $35=0       PWM min value in percent: the duty cycle for the lowest
+              non-zero S. Raise it if the module does not fire below a few
+              percent, so that low S values still mark.
+
+  $36=100     PWM max value in percent: caps the full power.
+
+  $9=1        PWM spindle options; bit 0 "enable" must stay set or the
+              laser output stays off. The other bits are not needed.
+
+  $16=0       spindle signals invert mask. Bit 2 (value 4) inverts the PWM
+              for modules with an active-low input; done by the hardware.
+
+8.4. Air assist
+
+  $15=0       coolant invert mask: set bit 0 ($15=1) if the air assist
+              module is active low.
+
+8.5. Status reports
+
+  $10=511     what "?" reports include (511 is the default: positions,
+              buffer state, line numbers, feed and power, pins, offsets,
+              overrides, probe). It suits LightBurn and LaserGRBL.
+
+8.6. Starting from scratch
+
+"$RST=$" restores the default settings, "$RST=#" resets the work offsets,
+"$RST=*" does both. Then type the values of sections 8.2 and 8.3.
+
+
+9. First power-up checklist
+---------------------------
+
+With the laser module disconnected or unpowered, and preferably the motor
+power off:
+
+  1. Flash build/grbl/grbl.uf2 (README, "Flashing"). The LCD shows
+     "grblHAL", the state in the top right and the position.
+  2. Open the serial port: the grblHAL banner appears. "$I" shows the
+     version and "SAMD51P19A", "?" a status line.
+  3. "$100=80", unplug, replug, "$100": the value stayed (flash storage).
+  4. "$X" to leave the alarm state if any, then "G1 X10 Y5 F1000": the LCD
+     counts up to X 10 and Y 5. With a logic analyser or scope: pulses on
+     pins 13 and 18, direction levels on 15 and 22, pin 16 low.
+  5. Motor power on: the motors hold and move the expected distances in
+     the expected directions (fix with $100-$102 and $3).
+  6. Limit switches, if any: "?" shows "Pn:X" (or Y, Z) while a switch is
+     triggered and nothing otherwise; fix with $5 before enabling $21.
+  7. Laser connected, power supply on, aimed at a test piece, goggles on:
+     "$32=1", "M3 S10", "G1 X1 F100": a faint mark. "M5".
+  8. "$34=0.1": the dot stays visible when idle.
+
+
+10. The screen and the keys
+---------------------------
+
+The screen shows the state (top right, coloured: green Idle, cyan Run/Jog,
+yellow Hold, red Alarm), the work position of X, Y (large) and Z, the jog
+step, the feed and laser power overrides (yellow when not 100 %), the
+current feed rate (F) and laser power (S).
+
+The keys, the top ones named A, B, C from the left:
+
+    5-way up/down     jog Y+ / Y-   (only in Idle or Jog states)
+    5-way left/right  jog X- / X+
+                      with a step size: one step per press, repeated while
+                      held (each step once the previous one is done, so the
+                      head stops when the key is released); in "cont" mode
+                      the axis moves while the key is held
+    5-way press       Idle: next jog step (0.01, 0.1, 1, 10 mm, cont)
+                      Run: feed hold          Hold: resume
+                      Alarm: hold it 1 s to unlock ($X)
+    A                 "show path" on/off: the laser is capped at the dot
+                      level ($34, or 0.1 % if $34 is 0) whatever the program
+                      asks, from the next instant; the job runs with the dot
+                      tracing the path. The background turns red and the
+                      title says SHOW PATH while it is on. Also usable as an
+                      emergency "laser down" without stopping the motion.
+    B                 feed override 100 % <-> 50 %
+    C                 laser power override 100 % <-> 50 %
+
+The jog feed rates are 100, 300, 1000, 3000 and 2000 (cont) mm/min; they
+are in src/ui.c (jog_steps[]).
+
+
+11. Troubleshooting
+-------------------
+
+  The motors do not hold: $4 is probably 0; set $4=7.
+
+  Permanent "Pn:XYZ" in status reports, or ALARM:1 as soon as hard limits
+  are enabled: limit polarity, see $5.
+
+  A motor goes the wrong way: flip its bit in $3 (X=1, Y=2, Z=4).
+
+  The laser does not fire: $9 bit 0 cleared, $30 lower than the S values
+  sent, $32/$31 mismatch, or the module's input needs 5 V (section 4).
+
+  The laser is on at full power when it should be off: the module's input
+  is active low; set $16=4 (PWM invert).
+
+  The serial port does not show up: the Wio may be in the bootloader (an
+  "Arduino" drive is present): reflash, or reset it once.
