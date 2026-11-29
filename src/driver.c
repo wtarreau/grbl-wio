@@ -109,18 +109,27 @@ static inline void tc_sync(Tc *tc, uint32_t bits)
 		;
 }
 
+/* Issues a command and waits for its execution. CTRLBSET.CMD is a set
+ * register: a command written while the previous one is still pending is
+ * ORed with it (STOP | RETRIGGER gives UPDATE, which leaves a stopped timer
+ * stopped). The core's st_wake_up() calls go_idle() then wake_up() back to
+ * back, so each command must be over before the next one is written.
+ */
 static inline void tc_cmd(Tc *tc, uint8_t cmd)
 {
+	uint32_t spin = 1000;	/* a few TC clocks are enough; never hang */
+
 	tc_sync(tc, TC_SYNCBUSY_CTRLB);
 	tc->COUNT32.CTRLBSET.reg = cmd;
+	tc_sync(tc, TC_SYNCBUSY_CTRLB);
+	while (tc->COUNT32.CTRLBSET.bit.CMD && --spin)
+		;
 }
 
 static uint32_t stepper_count(void)
 {
 	tc_cmd(STEPPER_TIMER, TC_CTRLBSET_CMD_READSYNC);
-	tc_sync(STEPPER_TIMER, TC_SYNCBUSY_CTRLB | TC_SYNCBUSY_COUNT);
-	while (STEPPER_TIMER->COUNT32.CTRLBSET.bit.CMD)
-		;
+	tc_sync(STEPPER_TIMER, TC_SYNCBUSY_COUNT);
 	return STEPPER_TIMER->COUNT32.COUNT.reg;
 }
 
@@ -168,7 +177,9 @@ static inline void pulse_timer_start(uint32_t ticks)
 		cur_ticks = ticks;
 		PULSE_TIMER->COUNT16.CC[0].reg = ticks;
 	}
-	while (PULSE_TIMER->COUNT16.SYNCBUSY.reg & (TC_SYNCBUSY_CC0 | TC_SYNCBUSY_CTRLB))
+	/* same rule as tc_cmd(): the previous retrigger must be over */
+	while ((PULSE_TIMER->COUNT16.SYNCBUSY.reg & (TC_SYNCBUSY_CC0 | TC_SYNCBUSY_CTRLB)) ||
+	       PULSE_TIMER->COUNT16.CTRLBSET.bit.CMD)
 		;
 	PULSE_TIMER->COUNT16.CTRLBSET.reg = TC_CTRLBSET_CMD_RETRIGGER;
 }
