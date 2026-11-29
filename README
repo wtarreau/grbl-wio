@@ -46,7 +46,7 @@ The core is in grbl/ (see grbl/ORIGIN for its version), the driver in
 src/driver.c. The wiring and the settings are described in
 doc/SETUP.txt. The machine's signals on the 40-pin header are listed in
 src/wio_map.h: X/Y/Z step and direction, one enable for all drivers, X/Y/Z
-limits, probe, laser PWM, air assist
+limits, probe, reset/feed hold/cycle start buttons, laser PWM, air assist
 (M8). All 3.3 V, inputs NOT 5 V tolerant. The default settings, for a laser
 engraver, are in src/grbl_defaults.h.
 
@@ -82,7 +82,7 @@ Layout
     src/keys.c         top keys and 5-way switch
     src/bringup.c      the bring-up test program
     src/main.c         grblHAL's entry
-    src/driver.c       grblHAL driver: timers, GPIO, laser PWM, limits
+    src/driver.c       grblHAL driver: timers, GPIO, laser PWM, inputs
     src/grbl_defaults.h  grblHAL's default settings (laser engraver)
     src/wio_map.h      the machine's pins on the 40-pin header
     src/usb_serial.c   grblHAL stream over the USB CDC port

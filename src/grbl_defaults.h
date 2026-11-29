@@ -21,4 +21,9 @@
 /* TMC2209: 2 us step pulses are plenty */
 #define DEFAULT_STEP_PULSE_MICROSECONDS		2.0f	/* $0 */
 
+/* reset, feed hold and cycle start (bits 0-2): normally open buttons to GND,
+ * so that unconnected inputs, pulled up, read as not pressed
+ */
+#define DEFAULT_CONTROL_SIGNALS_INVERT_MASK	7	/* $14 */
+
 #endif

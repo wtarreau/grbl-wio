@@ -223,15 +223,20 @@ void TC2_Handler(void)
 
 /* ----- limits and probe ----- */
 
+/* the inputs on the EIC: the limits, then the control inputs */
 static const struct {
 	uint8_t pin, eic;
-} limit_in[] = {
+} eic_in[] = {
 	{ X_LIMIT_PIN, X_LIMIT_EIC },
 	{ Y_LIMIT_PIN, Y_LIMIT_EIC },
 	{ Z_LIMIT_PIN, Z_LIMIT_EIC },
+	{ RESET_PIN, RESET_EIC },
+	{ FEED_HOLD_PIN, FEED_HOLD_EIC },
+	{ CYCLE_START_PIN, CYCLE_START_EIC },
 };
 
 #define LIMIT_EIC_MSK	((1 << X_LIMIT_EIC) | (1 << Y_LIMIT_EIC) | (1 << Z_LIMIT_EIC))
+#define CONTROL_EIC_MSK	((1 << RESET_EIC) | (1 << FEED_HOLD_EIC) | (1 << CYCLE_START_EIC))
 
 static limit_signals_t limits_get_state(void)
 {
@@ -257,15 +262,38 @@ static void limits_enable(bool on, axes_signals_t homing_cycle)
 		EIC->INTENCLR.reg = LIMIT_EIC_MSK;
 }
 
+/* the control inputs: high is active, $14 inverts it (the default, 7, is
+ * for normally open buttons to GND, so that unconnected inputs are idle)
+ */
+static control_signals_t control_get_state(void)
+{
+	control_signals_t s = { 0 };
+
+	s.reset = pin_read(RESET_PIN);
+	s.feed_hold = pin_read(FEED_HOLD_PIN);
+	s.cycle_start = pin_read(CYCLE_START_PIN);
+	s.value ^= settings.control_invert.mask & hal.signals_cap.mask;
+	return s;
+}
+
 static void limit_irq(int line)
 {
 	EIC->INTFLAG.reg = 1 << line;
 	hal.limits.interrupt_callback(limits_get_state());
 }
 
+static void control_irq(int line)
+{
+	EIC->INTFLAG.reg = 1 << line;
+	hal.control.interrupt_callback(control_get_state());
+}
+
 void EIC_0_Handler(void) { limit_irq(0); }
 void EIC_1_Handler(void) { limit_irq(1); }
 void EIC_6_Handler(void) { limit_irq(6); }
+void EIC_2_Handler(void) { control_irq(2); }
+void EIC_4_Handler(void) { control_irq(4); }
+void EIC_5_Handler(void) { control_irq(5); }
 
 static void eic_init(void)
 {
@@ -277,29 +305,27 @@ static void eic_init(void)
 		;
 	/* the 32 kHz clock: its majority filter takes switch noise away */
 	EIC->CTRLA.reg = EIC_CTRLA_CKSEL;
-	for (i = 0; i < sizeof(limit_in) / sizeof(limit_in[0]); i++) {
-		int l = limit_in[i].eic;
+	for (i = 0; i < sizeof(eic_in) / sizeof(eic_in[0]); i++) {
+		int l = eic_in[i].eic;
 
 		EIC->CONFIG[l / 8].reg |= (EIC_CONFIG_SENSE0_BOTH_Val | 8) << (4 * (l % 8));
-		pin_input(limit_in[i].pin, 1);
-		pin_func(limit_in[i].pin, 0);	/* function A: EIC */
+		pin_input(eic_in[i].pin, 1);
+		pin_func(eic_in[i].pin, 0);	/* function A: EIC */
 		NVIC_SetPriority(EIC_0_IRQn + l, 2);
 		NVIC_EnableIRQ(EIC_0_IRQn + l);
 	}
 	EIC->CTRLA.reg = EIC_CTRLA_CKSEL | EIC_CTRLA_ENABLE;
 	while (EIC->SYNCBUSY.reg)
 		;
+	/* the control inputs are always on, the limits follow $21 */
+	EIC->INTFLAG.reg = CONTROL_EIC_MSK;
+	EIC->INTENSET.reg = CONTROL_EIC_MSK;
 }
 
 /* the raw level, polled by the core which applies $6 */
 static bool probe_get_input(void *input)
 {
 	return pin_read(PROBE_PIN);
-}
-
-static control_signals_t control_get_state(void)
-{
-	return (control_signals_t){ 0 };
 }
 
 /* ----- laser (PWM spindle) ----- */
@@ -716,6 +742,7 @@ bool driver_init(void)
 	hal.nvs.memcpy_to_flash = memcpy_to_flash;
 
 	hal.limits_cap.min.x = hal.limits_cap.min.y = hal.limits_cap.min.z = On;
+	hal.signals_cap.reset = hal.signals_cap.feed_hold = hal.signals_cap.cycle_start = On;
 	hal.coolant_cap.flood = On;
 	hal.driver_cap.step_pulse_delay = On;
 	hal.driver_cap.limits_pull_up = On;

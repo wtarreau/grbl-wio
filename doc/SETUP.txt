@@ -55,7 +55,7 @@ Odd pins are in one row, even pins in the other:
     (Grove I2C SCL) PA16      5 | 6            GND
                     PB14      7 | 8    PB26
     GND                       9 | 10   PB27
-                    PA02     11 | 12   PB16
+    reset button    PA02     11 | 12   PB16
     X step          PB08     13 | 14           GND
     X direction     PB09     15 | 16   PA07    steppers enable
     GND                      17 | 18   PB04    Y step
@@ -66,9 +66,9 @@ Odd pins are in one row, even pins in the other:
     (internal I2C)  PA13     27 | 28   PA12    (internal I2C)
     laser PWM       PB12     29 | 30           GND
                     PB13     31 | 32   PB06    Z step
-                    PA04     33 | 34           GND
+    feed hold btn   PA04     33 | 34           GND
                     PA20     35 | 36   PB07    Z direction
-    Z limit         PA06     37 | 38   PA21
+    Z limit         PA06     37 | 38   PA21    cycle start button
     GND                      39 | 40   PA22
 
     (pin 17 is 3.3 V on a Raspberry Pi but listed as GND in Seeed's
@@ -140,8 +140,8 @@ relay or MOSFET module (one with its own driver transistor, accepting a
 3.3 V input), never a pump or a relay coil directly.
 
 
-5. Limit switches and probe (optional)
---------------------------------------
+5. Limit switches, probe and buttons (optional)
+-----------------------------------------------
 
     signal          Wio pin    wiring
     --------------  -------    ------
@@ -155,6 +155,25 @@ Normally closed switches are the safer choice: a broken wire then reads as
 that removes short glitches; long wires still benefit from a 100 nF
 capacitor between the pin and GND near the board, and a stronger pull-up
 (section 6).
+
+Three push buttons can be added, all optional:
+
+    signal          Wio pin    wiring                       GND nearby
+    --------------  -------    ------                       ----------
+    reset           11         button between 11 and GND    pin 9
+    feed hold       33         button between 33 and GND    pin 34
+    cycle start     38         button between 38 and GND    pin 39
+
+They expect normally open buttons ($14=7, the default) and do nothing while
+unconnected. Reset stops everything at once, laser off, like ctrl-X; feed
+hold pauses a job (the laser goes off in laser mode) and cycle start resumes
+it, like "!" and "~". A latching emergency stop that cuts the power of the
+laser and the motors directly remains the real safety device: reset relies
+on the firmware.
+
+Boards flashed with an earlier version keep their saved $14=0, which makes
+the unconnected inputs read as a held reset: the board starts in alarm
+with "reset asserted". Type "$14=7" (or "$RST=$", section 8.6).
 
 
 6. Cables, lengths and noise
@@ -272,7 +291,8 @@ cycles and reflashing.
 
 8.3. Laser settings
 
-The values below are the defaults of this firmware (as is $0=2): a fresh board, or one after "$RST=$", has them already.
+The values below are the defaults of this firmware (as are $0=2 and
+$14=7): a fresh board, or one after "$RST=$", has them already.
 
   $32=1       laser mode: the laser is off while not moving (except with
               the off value below), and power changes do not stop motion.

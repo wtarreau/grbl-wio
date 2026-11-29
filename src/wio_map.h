@@ -9,7 +9,7 @@
  *                 5 |  6  GND
  *                 7 |  8
  *            GND  9 | 10
- *                11 | 12
+ *   reset    PA02 11 | 12
  *   X step   PB08 13 | 14  GND
  *   X dir    PB09 15 | 16  PA07  steppers enable
  *            GND 17 | 18  PB04  Y step
@@ -20,13 +20,14 @@
  *                27 | 28
  *   laser    PB12 29 | 30  GND
  *                31 | 32  PB06  Z step
- *                33 | 34  GND
+ *   feed hold PA04 33 | 34  GND
  *                35 | 36  PB07  Z dir
- *   Z limit  PA06 37 | 38
+ *   Z limit  PA06 37 | 38  PA21  cycle start
  *            GND 39 | 40
  *
- * All 3.3 V, the inputs are NOT 5 V tolerant. The limits and the probe have
- * the internal pull-ups (switches to GND). Pins 27/28 (PA13/PA12) are the
+ * All 3.3 V, the inputs are NOT 5 V tolerant. The limits, the probe and the
+ * control inputs have the internal pull-ups (switches to GND); the control
+ * inputs expect normally open buttons ($14=7) and may stay unconnected. Pins 27/28 (PA13/PA12) are the
  * internal I2C bus of the accelerometer, pins 3/5 the Grove I2C: left free.
  */
 #ifndef GW_WIO_MAP_H
@@ -51,6 +52,14 @@
 #define Z_LIMIT_EIC	6
 
 #define PROBE_PIN	PB(3)		/* polled */
+
+/* control inputs, on their own EIC lines too */
+#define RESET_PIN	PA(2)		/* EXTINT2 */
+#define FEED_HOLD_PIN	PA(4)		/* EXTINT4 */
+#define CYCLE_START_PIN	PA(21)		/* EXTINT5 */
+#define RESET_EIC	2
+#define FEED_HOLD_EIC	4
+#define CYCLE_START_EIC	5
 
 /* laser PWM: PB12 is TCC0/WO[0] on function G */
 #define LASER_PWM_PIN	PB(12)
