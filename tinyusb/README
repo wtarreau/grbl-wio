@@ -1,0 +1,3 @@
+The subset of TinyUSB 0.21.0 (dae3f9a) that grbl-wio uses: the
+device stack, the CDC class and the SAMD driver, unmodified.
+Origin: https://github.com/hathach/tinyusb - MIT license, see LICENSE.
