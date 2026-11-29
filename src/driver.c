@@ -137,11 +137,19 @@ static uint32_t stepper_count(void)
  * after the counter wrapped: if the counter already went past the new period
  * (late interrupt, very short period), it is restarted, otherwise it would
  * count up to 2^32.
+ *
+ * The period is also capped, as in grblHAL's other drivers: at the very end
+ * of a deceleration the core may ask for absurd periods (up to 2^32 cycles,
+ * minutes per step), which froze the motion for that long.
  */
+#define STEPPER_MAX_PERIOD	(1UL << 20)	/* 44 ms at 24 MHz */
+
 static void stepper_cycles_per_tick(uint32_t cycles)
 {
 	if (cycles < min_period)
 		cycles = min_period;
+	else if (cycles > STEPPER_MAX_PERIOD)
+		cycles = STEPPER_MAX_PERIOD;
 	STEPPER_TIMER->COUNT32.CC[0].reg = cycles;
 	tc_sync(STEPPER_TIMER, TC_SYNCBUSY_CC0);
 	if (stepper_count() >= cycles - 8)
