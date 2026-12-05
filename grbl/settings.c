@@ -3674,7 +3674,10 @@ FLASHMEM status_code_t settings_store_setting (setting_id_t id, char *svalue)
 
             settings_changed_flags_t changed = {0};
 
-            changed.spindle = settings_changed_spindle() || machine_mode_changed;
+            changed.spindle = settings_changed_spindle();
+            // grbl-wio: a mode-only change needs a capability refresh, not a PWM restart.
+            changed.mode_only = machine_mode_changed && !changed.spindle;
+            changed.spindle |= machine_mode_changed;
             machine_mode_changed = false;
 
             set->on_changed(&settings, changed);

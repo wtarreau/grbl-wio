@@ -467,9 +467,14 @@ static bool spindle_config(spindle_ptrs_t *spindle)
 		}
 		spindle->set_state = laser_set_state_variable;
 
-		/* PER and DRVCTRL are enable-protected */
+		/* Discard any buffered compare value left by the spindle-off hook.
+		 * A stopped counter cannot latch it at the next PWM boundary.
+		 */
 		PWM_TIMER->CTRLA.bit.ENABLE = 0;
 		while (PWM_TIMER->SYNCBUSY.bit.ENABLE)
+			;
+		PWM_TIMER->CTRLA.reg = TCC_CTRLA_SWRST;
+		while (PWM_TIMER->SYNCBUSY.bit.SWRST)
 			;
 		PWM_TIMER->CTRLA.reg = TCC_CTRLA_PRESCALER(psc) | TCC_CTRLA_PRESCSYNC_PRESC;
 		PWM_TIMER->WAVE.reg = TCC_WAVE_WAVEGEN_NPWM;
@@ -688,9 +693,15 @@ static void settings_changed(settings_t *s, settings_changed_flags_t changed)
 	hal.stepper.go_idle(true);
 
 	if (changed.spindle) {
-		spindle_config(spindle_get_hal(spindle_id, SpindleHAL_Configured));
-		if (spindle_id == spindle_get_default())
-			spindle_select(spindle_id);
+		spindle_ptrs_t *spindle = spindle_get_hal(spindle_id, SpindleHAL_Configured);
+
+		if (changed.mode_only && !changed.restore_defaults && spindle)
+			spindle_update_caps(spindle, spindle->cap.variable ? spindle->context.pwm : NULL);
+		else {
+			spindle_config(spindle);
+			if (spindle_id == spindle_get_default())
+				spindle_select(spindle_id);
+		}
 	}
 
 	us = s->steppers.pulse_microseconds - STEP_PULSE_LATENCY;

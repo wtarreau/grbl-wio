@@ -1,6 +1,9 @@
 grblHAL core 20261127 (b0a40ea). Origin: https://github.com/grblHAL/core - GPLv3, see COPYING. (904ba99 of 20261129 did not build: Status_GCodeBadComment undeclared.)
 
 Local changes, marked "grbl-wio" in the code:
+  - settings.c, settings.h: flag $32 changes that leave spindle and PWM
+    settings intact, so the Wio driver can refresh the laser capability
+    without restarting the PWM timer.
   - state_machine.c, state_cycle(): a motion cancel (jog cancel) arriving in
     the same pass as the cycle complete is ignored. Handled after
     state_set(STATE_IDLE), it left sys.suspend set with nothing to complete

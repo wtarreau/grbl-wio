@@ -1093,7 +1093,8 @@ typedef union {
     struct {
         uint8_t spindle          :1,
                 restore_defaults :1,
-                unassigned       :6;
+                mode_only        :1, //!< grbl-wio: spindle change due only to $32.
+                unassigned       :5;
     };
 } settings_changed_flags_t;
 
