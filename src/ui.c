@@ -341,7 +341,8 @@ static const char *state_name(sys_state_t s)
 {
 	switch (s) {
 	case STATE_IDLE:	return "Idle";
-	case STATE_CYCLE:	return "Run";
+	case STATE_CYCLE:
+		return st_is_stepping() && st_get_motion_mode() == MotionMode_Seek ? "Seek" : "Run";
 	case STATE_HOLD:	return "Hold";
 	case STATE_JOG:		return "Jog";
 	case STATE_HOMING:	return "Home";

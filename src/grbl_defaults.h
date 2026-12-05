@@ -9,6 +9,9 @@
 #ifndef GW_GRBL_DEFAULTS_H
 #define GW_GRBL_DEFAULTS_H
 
+/* LCD status follows the motion mode of the executing stepper block. */
+#define PLANNER_ADD_MOTION_MODE			1
+
 /* laser */
 #define DEFAULT_LASER_MODE			1	/* $32 */
 #define DEFAULT_SPINDLE_RPM_MAX			1000.0f	/* $30: senders' default S max */

@@ -398,8 +398,9 @@ power off:
 10. The screen and the keys
 ---------------------------
 
-The screen shows the state (top right, coloured: green Idle, cyan Run/Jog,
-yellow Hold, red Alarm), the work position of X, Y and Z in large digits
+The screen shows the state (top right, coloured: green Idle, cyan
+Seek/Run/Jog, yellow Hold, red Alarm). Rapid G0 moves show Seek.
+The screen also shows the work position of X, Y and Z in large digits
 with aligned decimal points, the jog step, the feed and laser power
 overrides (yellow when not 100 %), the current feed rate (F) and laser
 power (S).
