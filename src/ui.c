@@ -74,9 +74,9 @@ static const struct {
 	uint8_t scale, width;
 } field_pos[F_COUNT] = {
 	[F_STATE] = { 200,   2, 2, 7 },
-	[F_X]     = {  40,  44, 3, 9 },
-	[F_Y]     = {  40,  96, 3, 9 },
-	[F_Z]     = {  40, 148, 2, 9 },
+	[F_X]     = {  40,  38, 3, 9 },
+	[F_Y]     = {  40,  88, 3, 9 },
+	[F_Z]     = {  40, 138, 3, 9 },
 	[F_JOG]   = {  48, 192, 1, 6 },
 	[F_OVR]   = { 152, 192, 1, 20 },
 	[F_FEED]  = {  32, 216, 1, 6 },
@@ -428,9 +428,9 @@ static void redraw_all(void)
 	lcd_fill(0, 0, LCD_W, 36, C_BLUE);
 	lcd_text(8, 10, laser_dot_is_on() ? "SHOW PATH" : "grblHAL", 1,
 		 laser_dot_is_on() ? C_YELLOW : C_WHITE, C_BLUE);
-	lcd_text(8, 56, "X", 2, C_GREY, bg);
-	lcd_text(8, 108, "Y", 2, C_GREY, bg);
-	lcd_text(8, 148, "Z", 2, C_GREY, bg);
+	lcd_text(8, field_pos[F_X].y + 8, "X", 2, C_GREY, bg);
+	lcd_text(8, field_pos[F_Y].y + 8, "Y", 2, C_GREY, bg);
+	lcd_text(8, field_pos[F_Z].y + 8, "Z", 2, C_GREY, bg);
 	lcd_text(8, 192, "jog", 1, C_GREY, bg);
 	lcd_text(8, 216, "F", 1, C_GREY, bg);
 	lcd_text(176, 216, "S", 1, C_GREY, bg);

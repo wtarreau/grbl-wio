@@ -399,9 +399,10 @@ power off:
 ---------------------------
 
 The screen shows the state (top right, coloured: green Idle, cyan Run/Jog,
-yellow Hold, red Alarm), the work position of X, Y (large) and Z, the jog
-step, the feed and laser power overrides (yellow when not 100 %), the
-current feed rate (F) and laser power (S).
+yellow Hold, red Alarm), the work position of X, Y and Z in large digits
+with aligned decimal points, the jog step, the feed and laser power
+overrides (yellow when not 100 %), the current feed rate (F) and laser
+power (S).
 
 The keys, the top ones named A, B, C from the left:
 
