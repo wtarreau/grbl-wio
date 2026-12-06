@@ -12,6 +12,9 @@
 /* LCD status follows the motion mode of the executing stepper block. */
 #define PLANNER_ADD_MOTION_MODE			1
 
+/* USB serial input queued ahead of the G-code parser. */
+#define RX_BUFFER_SIZE				4096
+
 /* laser */
 #define DEFAULT_LASER_MODE			1	/* $32 */
 #define DEFAULT_SPINDLE_RPM_MAX			1000.0f	/* $30: senders' default S max */
