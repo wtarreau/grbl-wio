@@ -15,6 +15,11 @@
 /* USB serial input queued ahead of the G-code parser. */
 #define RX_BUFFER_SIZE				4096
 
+/* Short raster blocks can use one segment per pixel. Keep enough ready
+ * to cover foreground work such as a blocking LCD field redraw.
+ */
+#define SEGMENT_BUFFER_SIZE			32
+
 /* laser */
 #define DEFAULT_LASER_MODE			1	/* $32 */
 #define DEFAULT_SPINDLE_RPM_MAX			1000.0f	/* $30: senders' default S max */
