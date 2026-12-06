@@ -20,6 +20,9 @@
  */
 #define SEGMENT_BUFFER_SIZE			32
 
+/* Set to 1 to include QStop counters in idle status reports. */
+#define WIO_QUEUE_STOP_DIAGNOSTICS		0
+
 /* laser */
 #define DEFAULT_LASER_MODE			1	/* $32 */
 #define DEFAULT_SPINDLE_RPM_MAX			1000.0f	/* $30: senders' default S max */

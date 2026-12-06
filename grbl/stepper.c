@@ -292,6 +292,10 @@ FLASHMEM static void ioport_out (void *data)
     gc_clear_output_commands(data);
 }
 
+#if WIO_QUEUE_STOP_DIAGNOSTICS
+volatile uint32_t wio_queue_stops, wio_moving_queue_stops, wio_pending_queue_stops;
+#endif
+
 bool st_is_stepping (void)
 {
     return stepping && st.exec_block;
@@ -576,6 +580,18 @@ ISR_CODE void ISR_FUNC(stepper_driver_interrupt_handler)(void)
             else if(st.exec_segment->update_rpm)
                 st.exec_segment->update_rpm(st.exec_block->spindle, st.exec_segment->spindle_rpm);
         } else {
+#if WIO_QUEUE_STOP_DIAGNOSTICS
+            if(st.exec_block && state_get() == STATE_CYCLE) {
+                // grbl-wio: the previous ring slot holds the last executed segment.
+                const volatile segment_t *last = segment_buffer.tail == segment_buffer.segments
+                    ? &segment_buffer.segments[SEGMENT_BUFFER_SIZE - 1] : segment_buffer.tail - 1;
+                wio_queue_stops++;
+                if(last->current_rate > 0.0f)
+                    wio_moving_queue_stops++;
+                if(plan_get_current_block())
+                    wio_pending_queue_stops++;
+            }
+#endif
             // Segment buffer empty. Shutdown.
             st_go_idle();
 

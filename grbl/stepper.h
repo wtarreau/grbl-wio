@@ -135,6 +135,9 @@ void st_go_idle (void);
 
 // Returns true if motion is ongoing
 bool st_is_stepping (void);
+#if WIO_QUEUE_STOP_DIAGNOSTICS
+extern volatile uint32_t wio_queue_stops, wio_moving_queue_stops, wio_pending_queue_stops;
+#endif
 
 // Reset the stepper subsystem variables
 void st_reset (void);

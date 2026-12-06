@@ -33,6 +33,7 @@
 #include "grbl/state_machine.h"
 #include "grbl/machine_limits.h"
 #include "grbl/nvs_buffer.h"
+#include "grbl/stepper.h"
 
 #define GCLK_TIMERS_HZ		48000000UL
 #define STEPPER_TIMER_HZ	(GCLK_TIMERS_HZ / 2)
@@ -784,6 +785,24 @@ static bool driver_setup(settings_t *s)
 	return io_init_done;
 }
 
+#if WIO_QUEUE_STOP_DIAGNOSTICS
+static on_realtime_report_ptr previous_realtime_report;
+
+static void report_queue_stops(stream_write_ptr write, report_tracking_flags_t flags)
+{
+	if (previous_realtime_report)
+		previous_realtime_report(write, flags);
+	if (state_get() != STATE_IDLE)
+		return;
+	write("|QStop:");
+	write(uitoa(wio_queue_stops));
+	write(",");
+	write(uitoa(wio_moving_queue_stops));
+	write(",");
+	write(uitoa(wio_pending_queue_stops));
+}
+#endif
+
 bool driver_init(void)
 {
 	static const spindle_ptrs_t spindle = {
@@ -817,6 +836,10 @@ bool driver_init(void)
 	hal.delay_ms = driver_delay;
 	hal.reboot = driver_reboot;
 	grbl.on_settings_changed = settings_changed;
+#if WIO_QUEUE_STOP_DIAGNOSTICS
+	previous_realtime_report = grbl.on_realtime_report;
+	grbl.on_realtime_report = report_queue_stops;
+#endif
 
 	hal.stepper.wake_up = stepper_wake_up;
 	hal.stepper.go_idle = stepper_go_idle;
