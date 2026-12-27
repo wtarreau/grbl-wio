@@ -4,6 +4,8 @@
 [Seeed Studio]: https://www.seeedstudio.com/
 [Wio Terminal]: https://wiki.seeedstudio.com/Wio_Terminal_Intro/
 
+![running](assets/running.jpg)
+
 A [grblHAL] driver for the [Wio Terminal] from [Seeed Studio]
 (ATSAMD51P19A, Cortex-M4F at 120 MHz, 512 kB flash, 192 kB RAM), aimed at a
 laser engraver: a USB serial
@@ -81,6 +83,8 @@ Checks the clocks, the LCD, the keys and the USB serial port:
   - `B` reboots into the bootloader.
 
 The rates are printed on the port and shown on the LCD.
+
+![zoom](assets/running-zoom.jpg)
 
 ## Layout
 
