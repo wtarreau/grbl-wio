@@ -46,6 +46,20 @@ with bossac from the [Seeed Studio] Arduino package:
 make flash PORT=/dev/ttyACM0 BOSSAC=~/arduino/data/packages/Seeeduino/tools/bossac/1.8.0-48-gb176eee/bossac
 ```
 
+## Testing
+
+This version adds a parameter `$34` which sets the minimum power level of the
+laser head. It means that off and any output value below that will be set to
+this value. The purpose is to provide a positioning and focusing dot at very
+low power. When the power is low, it's easier to see if the dot is large or
+thin and to adjust the focus. It's also convenient to figure the center or the
+lowest leftmost corner for example. Suggested values are between 0.1 and 0.4
+(1/1000 to 1/250), which are fine with a 15W (optical) module. Smaller modules
+may require higher ratios. Do not set this too high as some materials might
+start to react under prolonged exposure.
+
+![positioning](assets/pos-dot.jpg)
+
 ## [grblHAL] (`APP=grbl`)
 
 The core is in `grbl/` (see `grbl/ORIGIN` for its version), the driver in
