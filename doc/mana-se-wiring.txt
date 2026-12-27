@@ -1,0 +1,156 @@
+This explains how to connect an Eleksmaker Mana-SE board to the Wio Terminal.
+
+First, the Mana-SE board features an ATMEGA328 module with a pinout compatible
+with an Arduino Nano. It can be replaced by an Arduino Nano (convenient for
+upgrades to always keep a working module), or any compatible one (some modules
+overclock to 24 MHz and allow to double the data rate).
+
+Arduino pin numbering is extremely confusing because it uses pin numbers that
+correspond to the original Arduino UNO board's pins, and these number are used
+inside Arduino-compatible programs to designate the functions that were routed
+to such pins, instead of using GPIO numbers. Because of this, some modules also
+started to adopt their own numbering, and that's how you end up with ESP8266's
+LED being on GPIO2, called D4, routed to pin 17 on WeMos D1 modules...
+
+In order to avoid such confusion, below the term "pin" alone will designate a
+chip's or module's pin. "I/O pin" will designate a pin number in the Arduino
+software world. As much as possible, 'D' will be prepended in front of digital
+pin number, 'A' in front of analog pin numbers, and 'GPIO' or 'g' for those
+named in the GPIO space if any.
+
+The Arduino Nano module is a 30-pin module presenting itself like an integrated
+circuit and inserting into a regular 30-pin DIP socket. Like any integrated
+circuit, its pins are numbered starting with 1 on the lower left (close to the
+USB connector, with the chip visible on the top), going to the right, then
+going up right and continuing to the top left. So the module presents itself
+like this:
+
+     +--|--|--|--|--|--|--|--|--|--|--|--|--|--|--|-+
+     | 30 29 28 27 26 25 24 23 22 21 20 19 18 17 16 |
+    ---                                             |
+    USB                                             |
+    ---                                             |
+     |  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 |
+     +--|--|--|--|--|--|--|--|--|--|--|--|--|--|--|-+
+
+
+  Nano  |  I/O  |
+   pin  |  pin  |  Function
+  ------+-------+---------------------------
+     1  |  D13  |  (spindle direction)
+     4  |  A0   |  reset/abort
+     5  |  A1   |  free hold
+     6  |  A2   |  cycle start / resume
+     7  |  A3   |  coolant enable
+     8  |  A4   |  unused
+     9  |  A5   |  probe
+    30  |  D12  |  (limit Z)
+    29  |  D11  |  PWM
+    28  |  D10  |  (limit Y)
+    27  |  D9   |  (limit X)
+    26  |  D8   |  stepper enable/disable
+    25  |  D7   |  (direction Z)
+    24  |  D6   |  direction Y
+    23  |  D5   |  direction X
+    22  |  D4   |  (step pulse Z)
+    21  |  D3   |  step pulse Y
+    20  |  D2   |  step pulse X
+    19  |  GND  |  ground (common)
+
+Other pins are power lines or unused. Note the "Vin" pin 15 which delivers the
+USB voltage. The board is solely powered by the USB connector. What is nice is
+that all the functions we need are all grouped on the upper connector, from
+pin 29 to pin 19, or 11 pins total.
+
+The Mana-SE board also features a 14-pin connector arranged in 2x7, that may be
+used by extensions, and that we will not use here, with the following pinout
+(pins routed to the Nano module except for 12V):
+
+    12V  1  2  5V
+    GND  3  4  TXD
+    A5   5  6  RXD
+    A3   7  8  D9
+    A2   9 10  D10
+    A1  11 12  D12
+    A0  13 14  D11
+
+The Wio Terminal presents a 40-pin female connector with a pinout that is
+comparable to the Raspberry Pi connector. Be careful, though. since it's a
+female connector, left and right are inverted compared to a Raspberry-pi.
+
+Wio Terminal seen from rear. The pin locations are as follows, with the 3
+blue butoons on the left:
+
+                       +-----------------+
+                       |O               O|
+                   ,- A| 2:1             |
+           Buttons<-- B| 4:3             |
+                   `- C| 6:5             |
+                       |  :   d          |
+                       |  :   e          |
+                       |  :   e          |
+                       |38:37 e          |
+                       |40:39 S          |
+                       |O               O|
+                       +-----------------+
+
+Pin mapping between the 40-pin female connector, the functions used by grblHAL
+and the microcontroller signal names (SAMD51):
+
+      SAMD51  function            pin | pin    function        SAMD51
+      ------  --------------      --- | ---    --------------  ------
+              5 V (USB)           2   |   1    3.3 V
+              5 V (USB)           4   |   3    (Grove I2C SDA) PA17
+              GND                 6   |   5    (Grove I2C SCL) PA16
+      PB26                        8   |   7                    PB14
+      PB27                        10  |   9    GND
+      PB16                        12  |  11    reset button    PA02
+              GND                 14  |  13-   X step          PB08
+      PA07    steppers enable    -16  |  15-   X direction     PB09
+      PB04    Y step             -18  |  17-   GND
+              GND                 20  |  19                    PB02
+      PB05    Y direction        -22  |  21    X limit         PB00
+      PB01    Y limit             24  |  23    probe           PB03
+      PA05    air assist (M8)     26  |  25    GND
+      PA12    (internal I2C)      28  |  27    (internal I2C)  PA13
+              GND                 30  |  29-   laser PWM       PB12
+      PB06    Z step              32  |  31                    PB13
+              GND                 34  |  33    feed hold btn   PA04
+      PB07    Z direction         36  |  35                    PA20
+      PA21    cycle start button  38  |  37    Z limit         PA06
+      PA22                        40  |  39    GND
+
+A '-' was noted around the pin numbers that require a connection above. It's
+pretty visible here that a connector only needs 18 pins spanning from pins
+13-14 at the top, to 29-30 at the bottom. Note that the voltage is not
+delivered on any output by default, so it's pointless to use a multimeter to
+try to verify the pinout. What can be used, however, is an ohm-meter between
+the ground points if needed.
+
+This results in the following wiring between the Wio Terminal and the Mana-SE
+board's Nano module:
+
+       Wio   Nano   Function
+       13     20     X step pulse
+       15     23     X direction
+       16     26     Stepper enable
+       17     19     GND
+       18     21     Y step pulse
+       22     24     Y direction
+       29     29     PWM output
+
+These are only 7 wires to solder between a single-row 11-pin header connector
+and a dual-row 18-pin header connector. Refer to doc/connection-*.jpg in case
+of doubt.
+
+The Wio Terminal emits 3.3V and is not 5V tolerant, but here are only outputs
+and both the laser module and the motor drivers are 3V-compatible, thus no
+level shifter is necessary.
+
+For short distances (20-30cm) there is no problem with having unprotected lines
+connected like this. If the Wio terminal is to be placed on a different side of
+the engraver than the Mana-SE board, then it might be useful to use cables
+which alternate one ground with each wire like the old UDMA cables. But in this
+case, be careful, only connect these intermediary grounds on one end only, not
+both, or this would inject noise again. Use a separate ground wire for GND
+then.

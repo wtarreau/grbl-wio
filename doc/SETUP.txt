@@ -46,7 +46,8 @@ The header is the Raspberry Pi compatible one at the back. Its pin 1 is
 with a multimeter against any GND pin; pin 1 reads 3.3 V and its neighbour
 in the other row, pin 2, reads 5 V, as does pin 4 next to it.
 
-Odd pins are in one row, even pins in the other:
+Odd pins are in one row, even pins in the other, this is the pinout as seen
+in front of the male connector that inserts into the terminal:
 
     function        SAMD51  pin | pin  SAMD51  function
     --------------  ------  --- | ---  ------  --------------
